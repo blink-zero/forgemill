@@ -9,6 +9,7 @@ import { X } from "lucide-react";
 import { isPoweredOn, powerLabel, powerVariant } from "@/lib/status";
 import { vmAddress } from "@/lib/vmAddress";
 import { cn } from "@/lib/utils";
+import { OS_MARKS, PROVIDER_MARKS, type BrandMark } from "@/components/brandMarks";
 
 /*
   The estate map: one strand per VM, running from the target that hosts it,
@@ -39,7 +40,7 @@ interface EstateMapProps {
 
 const MAX_VMS = 48;
 const MAX_GROUPS = 6;
-const GROUP_GAP = 78;
+const GROUP_GAP = 86;
 // The drawing is laid out at the width it is shown at (one unit = one pixel), so a wide page gets a
 // wider map rather than a magnified one. Below MIN_W it scrolls sideways instead of squeezing.
 const MIN_W = 760, DEFAULT_W = 1100;
@@ -57,6 +58,18 @@ const GROUPINGS: { key: EstateGrouping; label: string; caption: string }[] = [
   { key: "origin", label: "By origin", caption: "Origin" },
 ];
 const ORIGIN_LABEL: Record<string, string> = { deployed: "Deployed", adopted: "Adopted", registered: "Registered" };
+
+/** A vendor mark centred on a node, in the disc's ink colour. */
+function NodeMark({ mark, x, y, size }: { mark: BrandMark; x: number; y: number; size: number }) {
+  const h = size * (mark.scale ?? 1);
+  // A mark with its own box is a wordmark: let it run wider than it is tall.
+  const w = mark.box ? size * 2.3 : h;
+  return (
+    <svg x={x - w / 2} y={y - h / 2} width={w} height={h} viewBox={mark.box ?? "0 0 24 24"} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <path d={mark.path} style={{ fill: TOKEN.onDisc }} />
+    </svg>
+  );
+}
 
 function providerInitials(type: string): string {
   const t = type.toLowerCase();
@@ -104,7 +117,7 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
   const cols = Math.max(1, Math.min(Math.ceil(n / ROWS_PER_COL), Math.floor((W * 0.44) / COL_MIN_W)));
   const multi = cols > 1;
   const rows = Math.ceil(n / cols);
-  const X_TARGET = multi ? Math.max(205, W * 0.17) : W * 0.215;
+  const X_TARGET = multi ? Math.max(218, W * 0.17) : W * 0.215;
   const X_GROUP = multi ? Math.max(X_TARGET + 170, W * 0.38) : W * 0.51;
   const X_VM = multi ? W * 0.57 : W * 0.775;
   const colW = multi ? (W - X_VM - 8) / cols : W - X_VM - 8;
@@ -292,30 +305,38 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
             {map.tNodes.map((t) => {
               const bad = t.target.status === "error";
               const c = bad ? TOKEN.bad : t.color;
+              const mark = PROVIDER_MARKS[t.target.type];
               return (
                 <g key={t.key} {...nodeProps(t.key, `Target ${t.target.name}, ${t.count} VMs`, { kind: "t", node: t })}>
                   <circle cx={t.x} cy={t.y} r={26} style={{ fill: c }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
-                  <circle cx={t.x} cy={t.y} r={17} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: c }} />
-                  <circle cx={t.x} cy={t.y} r={13} style={{ fill: c }} />
-                  <text x={t.x} y={t.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{providerInitials(t.target.type)}</text>
-                  <text x={t.x - 27} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 24)}</text>
-                  <text x={t.x - 27} y={t.y + 13} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>
+                  <rect x={t.x - 31} y={t.y - 17} width={62} height={34} rx={17} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: c }} />
+                  <rect x={t.x - 27} y={t.y - 13} width={54} height={26} rx={13} style={{ fill: c }} />
+                  {mark
+                    ? <NodeMark mark={mark} x={t.x} y={t.y} size={18} />
+                    : <text x={t.x} y={t.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{providerInitials(t.target.type)}</text>}
+                  <text x={t.x - 40} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 24)}</text>
+                  <text x={t.x - 40} y={t.y + 13} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>
                     {bad ? "unreachable" : `${providerLabel(t.target.type)}${t.target.deploy_supported === false ? " · inventory-only" : ""} · ${t.count} ${t.count === 1 ? "VM" : "VMs"}`}
                   </text>
                 </g>
               );
             })}
 
-            {map.gNodes.map((g) => (
-              <g key={g.key} {...nodeProps(g.key, `${g.name}, ${g.count} VMs`, { kind: "g", node: g })}>
-                <circle cx={g.x} cy={g.y} r={24} style={{ fill: g.color }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
-                <circle cx={g.x} cy={g.y} r={15} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: g.color }} />
-                <circle cx={g.x} cy={g.y} r={11} style={{ fill: g.color }} />
-                <text x={g.x} y={g.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{g.name.slice(0, 1).toUpperCase()}</text>
-                <text x={g.x} y={g.y - 22} textAnchor="middle" className="estate-label fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
-                <text x={g.x} y={g.y + 29} textAnchor="middle" className="estate-label fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
-              </g>
-            ))}
+            {map.gNodes.map((g) => {
+              const mark = by === "os" ? OS_MARKS[g.name] : undefined;
+              return (
+                <g key={g.key} {...nodeProps(g.key, `${g.name}, ${g.count} VMs`, { kind: "g", node: g })}>
+                  <circle cx={g.x} cy={g.y} r={28} style={{ fill: g.color }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
+                  <circle cx={g.x} cy={g.y} r={19} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: g.color }} />
+                  <circle cx={g.x} cy={g.y} r={15} style={{ fill: g.color }} />
+                  {mark
+                    ? <NodeMark mark={mark} x={g.x} y={g.y} size={18} />
+                    : <text x={g.x} y={g.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{g.name.slice(0, 1).toUpperCase()}</text>}
+                  <text x={g.x} y={g.y - 26} textAnchor="middle" className="estate-label fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
+                  <text x={g.x} y={g.y + 33} textAnchor="middle" className="estate-label fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
+                </g>
+              );
+            })}
 
             {map.vNodes.map((v) => (
               <g key={v.key} {...nodeProps(v.key, `${v.vm.vm_name}, ${powerLabel(v.vm.power_state)}`, { kind: "v", node: v })} onDoubleClick={() => navigate(`/vms/${v.vm.id}`)}>
