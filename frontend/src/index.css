@@ -293,7 +293,30 @@
   @keyframes dialog-in { from { opacity: 0; transform: translateY(4px) scale(0.985); } to { opacity: 1; transform: none; } }
 }
 
+/* Estate map (home): dark in both themes, because the strands are light drawn on darkness. */
+.estate-stage {
+  background:
+    radial-gradient(60% 70% at 18% 45%, #0f1a2e 0%, transparent 70%),
+    radial-gradient(55% 70% at 85% 55%, #1a1230 0%, transparent 70%),
+    #07080d;
+}
+.estate-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(#ffffff12 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(60% 60% at 50% 50%, #000 0%, transparent 100%);
+}
+.estate-particle { stroke-dasharray: 2 238; animation: estate-flow 2.6s linear infinite; }
+.estate-busy { stroke-dasharray: 10 16; animation: estate-streak 1.6s linear infinite; }
+@keyframes estate-flow { from { stroke-dashoffset: 240; } to { stroke-dashoffset: 0; } }
+@keyframes estate-streak { from { stroke-dashoffset: 52; } to { stroke-dashoffset: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .estate-particle, .estate-busy { display: none; }
+
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

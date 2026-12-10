@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { dashboard } from "@/api/client";
-import type { DashboardData, Target } from "@/types";
+import { dashboard, vms as vmsApi } from "@/api/client";
+import type { DashboardData, ManagedVM, Target } from "@/types";
+import EstateMap from "@/components/EstateMap";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,8 @@ import { useNowTick } from "@/hooks/useNowTick";
 import { timeAgo, getErrorMessage } from "@/lib/utils";
 
 /*
-  The dashboard answers three questions in order: what is the fleet doing
+  The dashboard opens on the estate map (every VM as a strand from its
+  target), then answers three questions in order: what is the fleet doing
   (instrument tiles), what needs me (one attention list, worst first), and
   what happened lately (activity feed + targets). It refreshes itself every
   30 s while the tab is visible, so a running deployment moves without a
@@ -104,6 +106,7 @@ function buildAttention(data: DashboardData, now: number): Attention[] {
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [vmList, setVmList] = useState<ManagedVM[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -113,8 +116,10 @@ export default function Dashboard() {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true); else setRefreshing(true);
     try {
-      const res = await dashboard.get();
+      // The VM list only feeds the estate map; if it fails the rest of the page still stands.
+      const [res, vmRes] = await Promise.all([dashboard.get(), vmsApi.list().catch(() => null)]);
       setData(res.data);
+      if (vmRes) setVmList(vmRes.data || []);
       setError(null);
       setUpdatedAt(Date.now());
     } catch (e: unknown) {
@@ -130,6 +135,10 @@ export default function Dashboard() {
   useVisiblePolling(refresh, REFRESH_MS);
 
   const attention = useMemo(() => (data ? buildAttention(data, now) : []), [data, now]);
+  const busyVmIds = useMemo(
+    () => new Set((data?.recent_executions || []).filter((e) => e.status === "running" || e.status === "pending").map((e) => e.vm_id)),
+    [data],
+  );
 
   if (loading) {
     return (
@@ -241,6 +250,9 @@ export default function Dashboard() {
           </>
         }
       />
+
+      {/* The estate at a glance: every VM as a strand from its target. */}
+      {!isEmpty && <EstateMap targets={targets} vms={vmList} busyVmIds={busyVmIds} />}
 
       {/* Instrument tiles: one number each, one line of what it is made of. */}
       <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
