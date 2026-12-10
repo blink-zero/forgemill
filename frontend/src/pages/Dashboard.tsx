@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { dashboard } from "@/api/client";
-import type { DashboardData, Target } from "@/types";
+import { dashboard, vms as vmsApi } from "@/api/client";
+import type { DashboardData, ManagedVM, Target } from "@/types";
+import EstateMap, { type EstateStat } from "@/components/EstateMap";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { timeAgo, getErrorMessage } from "@/lib/utils";
 
 /*
   The dashboard answers three questions in order: what is the fleet doing
-  (instrument tiles), what needs me (one attention list, worst first), and
+  (the estate map with the headline numbers on it: every VM a strand from its target), what needs me (one attention list, worst first), and
   what happened lately (activity feed + targets). It refreshes itself every
   30 s while the tab is visible, so a running deployment moves without a
   reload.
@@ -104,6 +105,7 @@ function buildAttention(data: DashboardData, now: number): Attention[] {
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [vmList, setVmList] = useState<ManagedVM[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -113,8 +115,10 @@ export default function Dashboard() {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true); else setRefreshing(true);
     try {
-      const res = await dashboard.get();
+      // The VM list only feeds the estate map; if it fails the rest of the page still stands.
+      const [res, vmRes] = await Promise.all([dashboard.get(), vmsApi.list().catch(() => null)]);
       setData(res.data);
+      if (vmRes) setVmList(vmRes.data || []);
       setError(null);
       setUpdatedAt(Date.now());
     } catch (e: unknown) {
@@ -130,6 +134,10 @@ export default function Dashboard() {
   useVisiblePolling(refresh, REFRESH_MS);
 
   const attention = useMemo(() => (data ? buildAttention(data, now) : []), [data, now]);
+  const busyVmIds = useMemo(
+    () => new Set((data?.recent_executions || []).filter((e) => e.status === "running" || e.status === "pending").map((e) => e.vm_id)),
+    [data],
+  );
 
   if (loading) {
     return (
@@ -228,6 +236,11 @@ export default function Dashboard() {
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 8);
 
   const isEmpty = stats.total_targets === 0;
+  const estateStats: EstateStat[] = [
+    { label: "VMs", value: stats.total_vms, link: "/vms", sub: stats.vms_stopped > 0 ? `${stats.vms_stopped} stopped` : undefined },
+    { label: "Running", value: stats.vms_running, link: "/vms", tone: "success" },
+    ...tiles.filter((t) => t.label !== "VMs").map((t) => ({ label: t.label, value: t.value, link: t.link, sub: t.sub })),
+  ];
 
   return (
     <div className="space-y-5">
@@ -242,8 +255,11 @@ export default function Dashboard() {
         }
       />
 
-      {/* Instrument tiles: one number each, one line of what it is made of. */}
-      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      {/* With an estate to show, the map is the hero and carries the headline numbers itself. */}
+      {!isEmpty && <EstateMap targets={targets} vms={vmList} busyVmIds={busyVmIds} stats={estateStats} />}
+
+      {/* Instrument tiles (before there is an estate): one number each, one line of what it is made of. */}
+      {isEmpty && <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         {tiles.map((t) => (
           <Link key={t.label} to={t.link} className="group rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <Card className="h-full p-4 hover:border-primary/40 transition-colors">
@@ -256,7 +272,7 @@ export default function Dashboard() {
             </Card>
           </Link>
         ))}
-      </div>
+      </div>}
 
       {isEmpty && (
         <Card className="border-dashed">

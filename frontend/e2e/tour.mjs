@@ -30,7 +30,7 @@ let failed = false;
 // everything else hits the real API.
 
 async function run(theme) {
-  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, reducedMotion: "reduce" }); // reduced motion: no moving particles on the estate map, so shots are repeatable
   const page = await ctx.newPage();
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   const consoleMsgs = new Set(); page.on("console", (m) => { if (["warning", "error"].includes(m.type())) consoleMsgs.add(m.type() + ": " + m.text().slice(0, 160)); });

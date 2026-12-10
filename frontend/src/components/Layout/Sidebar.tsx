@@ -10,18 +10,22 @@ import { useAuth } from "@/hooks/useAuth";
   Sidebar: a quiet tonal panel one step darker than the page. Nav items are
   32px rows; the active one is a filled pill with a 2px accent bar so it
   reads at a glance even when the sidebar is collapsed to icons.
+
+  It starts collapsed, as an icon rail, so the page gets the width; each
+  icon shows its label on hover or focus. Expanding it is remembered.
 */
+const STORAGE_KEY = "forgemill_sidebar_expanded";
+
 export function Sidebar() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [collapsed, setCollapsed] = useState(() => {
-    const stored = localStorage.getItem("forgemill_sidebar_collapsed");
-    return stored === "true";
+    return localStorage.getItem(STORAGE_KEY) !== "true";
   });
   const [appVersion, setAppVersion] = useState("");
 
   useEffect(() => {
-    localStorage.setItem("forgemill_sidebar_collapsed", String(collapsed));
+    localStorage.setItem(STORAGE_KEY, String(!collapsed));
   }, [collapsed]);
 
   useEffect(() => {
@@ -40,7 +44,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "hidden md:flex md:flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
+        "relative z-20 hidden md:flex md:flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
         collapsed ? "md:w-14" : "md:w-56"
       )}
     >
@@ -58,7 +62,7 @@ export function Sidebar() {
       </div>
 
       {/* Nav sections */}
-      <nav className={cn("flex-1 overflow-y-auto", collapsed ? "px-2 py-2" : "px-2.5 py-2")} aria-label="Primary">
+      <nav className={cn("flex-1", collapsed ? "px-2 py-2" : "overflow-y-auto px-2.5 py-2")} aria-label="Primary">
         {navSections.map((section, idx) => (
           <div key={idx} className={cn(idx > 0 && (collapsed ? "mt-2 pt-2 border-t border-sidebar-border/60" : "mt-3"))}>
             {!collapsed && section.heading && (
@@ -72,7 +76,7 @@ export function Sidebar() {
                   key={item.to}
                   to={item.to}
                   end={item.to === "/"}
-                  title={collapsed ? item.label : undefined}
+                  aria-label={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn(
                       "group relative flex items-center rounded-md text-13 font-medium transition-colors h-8",
@@ -85,8 +89,8 @@ export function Sidebar() {
                 >
                   {({ isActive }) => (
                     <>
-                      {isActive && !collapsed && (
-                        <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary" aria-hidden="true" />
+                      {isActive && (
+                        <span className={cn("absolute top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary", collapsed ? "-left-2" : "left-0")} aria-hidden="true" />
                       )}
                       <item.icon
                         className={cn(
@@ -96,6 +100,11 @@ export function Sidebar() {
                         strokeWidth={isActive ? 2.25 : 2}
                       />
                       {!collapsed && <span className="truncate">{item.label}</span>}
+                      {collapsed && (
+                        <span aria-hidden="true" className="pointer-events-none absolute left-full ml-3 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground shadow-lg opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                          {item.label}
+                        </span>
+                      )}
                     </>
                   )}
                 </NavLink>
@@ -124,6 +133,15 @@ export function Sidebar() {
             >
               <LogOut className="h-3.5 w-3.5" />
             </button>
+          </div>
+        )}
+
+        {user && collapsed && (
+          <div
+            className="mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded bg-primary/15 text-[10px] font-semibold text-primary"
+            title={`${user.display_name || user.username} · ${user.role}`}
+          >
+            {(user.display_name || user.username).slice(0, 2).toUpperCase()}
           </div>
         )}
 
