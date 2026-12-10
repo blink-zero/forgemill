@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ManagedVM, Target } from "@/types";
 import { osFamilyLabel } from "@/components/OSBadge";
@@ -37,11 +37,14 @@ interface EstateMapProps {
   className?: string;
 }
 
-const MAX_VMS = 40;
-const MAX_GROUPS = 7;
-const GROUP_GAP = 88;
-const W = 1100;
-const X_TARGET = 235, X_GROUP = 560, X_VM = 855;
+const MAX_VMS = 48;
+const MAX_GROUPS = 6;
+const GROUP_GAP = 78;
+// The drawing is laid out at the width it is shown at (one unit = one pixel), so a wide page gets a
+// wider map rather than a magnified one. Below MIN_W it scrolls sideways instead of squeezing.
+const MIN_W = 760, DEFAULT_W = 1100;
+// A busy estate folds its VM column into several: about this many rows each, this wide at least.
+const ROWS_PER_COL = 12, COL_MIN_W = 200;
 // Target and group hues are CSS variables on .estate-stage (index.css), with a bright set for the
 // dark theme and a saturated one for light; status colours are the app's own tokens.
 const TARGET_HUES = 6, GROUP_HUES = 8;
@@ -76,7 +79,7 @@ interface TNode { key: string; target: Target; color: string; x: number; y: numb
 interface GNode { key: string; name: string; color: string; x: number; y: number; count: number; targets: number }
 interface VNode { key: string; vm: ManagedVM; t: TNode; g: GNode; x: number; y: number; state: keyof typeof STATE; busy: boolean; d: string; delay: number }
 
-function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: Set<number>) {
+function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: Set<number>, W: number) {
   const known = new Set(targets.map((t) => t.id));
   const all = vms.filter((v) => known.has(v.target_id));
 
@@ -97,9 +100,23 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
   const shownGroups = groupOrder.filter((g) => shown.some((v) => nameFor(v) === g));
 
   const n = shown.length;
-  const step = n > 1 ? Math.min(30, Math.max(19, 600 / (n - 1))) : 0;
-  const H = Math.max(440, (n - 1) * step + 150, (targets.length - 1) * 64 + 170, (shownGroups.length - 1) * GROUP_GAP + 190);
-  const cy = H / 2, half = Math.max((n - 1) * step / 2, 1);
+  // Depth is the enemy of a glanceable map: past a dozen VMs the column folds into as many as fit.
+  const cols = Math.max(1, Math.min(Math.ceil(n / ROWS_PER_COL), Math.floor((W * 0.44) / COL_MIN_W)));
+  const multi = cols > 1;
+  const rows = Math.ceil(n / cols);
+  const X_TARGET = multi ? Math.max(205, W * 0.17) : W * 0.215;
+  const X_GROUP = multi ? Math.max(X_TARGET + 170, W * 0.38) : W * 0.51;
+  const X_VM = multi ? W * 0.57 : W * 0.775;
+  const colW = multi ? (W - X_VM - 8) / cols : W - X_VM - 8;
+  const kT = multi ? 36 : 70, kV = multi ? 0 : -60;
+  const nameMax = Math.max(8, Math.min(26, Math.floor((colW - 26) / 7.3)));
+  // Columns are staggered by a fraction of a row, so a strand bound for a far column runs between
+  // the names of the nearer ones instead of through them.
+  const step = multi ? (cols === 2 ? 26 : 30) : n > 1 ? Math.min(30, Math.max(19, 600 / (n - 1))) : 0;
+  const stagger = multi ? step / cols : 0;
+  const span = Math.max(rows - 1, 0) * step + (multi ? (cols - 1) * stagger : 0);
+  const H = Math.max(multi ? 400 : 440, span + 150, (targets.length - 1) * 64 + 170, (shownGroups.length - 1) * GROUP_GAP + 180);
+  const cy = H / 2, half = Math.max(span / 2, 1);
   // Columns sit on gentle arcs; the bend is capped so a tall, sparse map does not swing its ends across the stage.
   const bow = (x: number, y: number, k: number) => x + k * Math.min(1.2, Math.pow((y - cy) / Math.max(half, 120), 2));
 
@@ -107,11 +124,11 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
   const tNodes: TNode[] = targets.map((target, i) => {
     const y = targets.length > 1 ? cy - tSpan / 2 + (i * tSpan) / (targets.length - 1) : cy;
     const mine = all.filter((v) => v.target_id === target.id);
-    return { key: `t${target.id}`, target, color: `var(--estate-t${i % TARGET_HUES})`, x: bow(X_TARGET, y, 70), y, count: mine.length, running: mine.filter((v) => isPoweredOn(v.power_state)).length };
+    return { key: `t${target.id}`, target, color: `var(--estate-t${i % TARGET_HUES})`, x: bow(X_TARGET, y, kT), y, count: mine.length, running: mine.filter((v) => isPoweredOn(v.power_state)).length };
   });
   const tByID = new Map(tNodes.map((t) => [t.target.id, t]));
 
-  const vy = (i: number) => (n > 1 ? cy - half + i * step : cy);
+  const vy = (i: number) => (n > 1 ? cy - half + Math.floor(i / cols) * step + (i % cols) * stagger : cy);
   const gNodes: GNode[] = shownGroups.map((name, i) => {
     const idx = shown.map((v, j) => (nameFor(v) === name ? j : -1)).filter((j) => j >= 0);
     const members = all.filter((v) => nameFor(v) === name);
@@ -119,7 +136,7 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
     return { key: `g${i}`, name, color: `var(--estate-g${i % GROUP_HUES})`, x: X_GROUP, y, count: members.length, targets: new Set(members.map((v) => v.target_id)).size };
   });
   // Keep group nodes from sitting on top of each other when their VMs are few.
-  if (gNodes.length && gNodes[0].y < 96) gNodes[0].y = 96;
+  if (gNodes.length && gNodes[0].y < 90) gNodes[0].y = 90;
   for (let i = 1; i < gNodes.length; i++) if (gNodes[i].y - gNodes[i - 1].y < GROUP_GAP) gNodes[i].y = gNodes[i - 1].y + GROUP_GAP;
   // Pushed past the bottom: pull back up from the last one, keeping the gap.
   for (let i = gNodes.length - 1; i >= 0; i--) { const max = i === gNodes.length - 1 ? H - 70 : gNodes[i + 1].y - GROUP_GAP; if (gNodes[i].y > max) gNodes[i].y = max; }
@@ -135,21 +152,21 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
     const t = tByID.get(vm.target_id)!, g = gByName.get(nameFor(vm))!;
     const ti = (seenT.get(t.key) || 0) + 1, gi = (seenG.get(g.key) || 0) + 1;
     seenT.set(t.key, ti); seenG.set(g.key, gi);
-    const y = vy(i), x = bow(X_VM, y, -60);
+    const y = vy(i), x0 = bow(X_VM, y, kV), x = x0 + (i % cols) * colW;
     // Fan the strands a little where they meet a node, so a bundle reads as many lines rather than one.
     const a = t.y + (ti - (perT.get(t.key)! + 1) / 2) * 2.2;
     const b = g.y + (gi - (perG.get(g.key)! + 1) / 2) * 2.6;
-    const m1 = (t.x + g.x) / 2, m2 = (g.x + x) / 2;
-    const d = `M${t.x},${a}C${m1},${a} ${m1},${b} ${g.x},${b}C${m2},${b} ${m2},${y} ${x},${y}`;
+    const m1 = (t.x + g.x) / 2, m2 = (g.x + x0) / 2;
+    const d = `M${t.x},${a}C${m1},${a} ${m1},${b} ${g.x},${b}C${m2},${b} ${m2},${y} ${x0},${y}${x > x0 ? `H${x}` : ""}`;
     return { key: `v${vm.id}`, vm, t, g, x, y, state: stateOf(vm), busy: busy.has(vm.id), d, delay: -((i * 0.61) % 2.6) };
   });
 
-  const guides = [[X_TARGET, 70], [X_GROUP, 0], [X_VM, -60]].map(([x, k]) => {
+  const guides = [[X_TARGET, kT], [X_GROUP, 0], [X_VM, kV]].map(([x, k]) => {
     let d = "";
     for (let y = 46; y <= H - 30; y += 12) d += `${d ? "L" : "M"}${bow(x, y, k).toFixed(1)},${y}`;
     return d;
   });
-  return { H, tNodes, gNodes, vNodes, guides, hidden: all.length - shown.length, total: all.length, capX: [bow(X_TARGET, 46, 70), X_GROUP, bow(X_VM, 46, -60)] };
+  return { H, tNodes, gNodes, vNodes, guides, hidden: all.length - shown.length, total: all.length, capX: [bow(X_TARGET, 46, kT), X_GROUP, multi ? X_VM + (W - X_VM) / 2 - 20 : bow(X_VM, 46, kV)], W, colW, nameMax, emptyX: (X_GROUP + X_VM) / 2 };
 }
 
 type Pin = { kind: "t"; node: TNode } | { kind: "g"; node: GNode } | { kind: "v"; node: VNode };
@@ -161,7 +178,18 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
   const [hover, setHover] = useState<string | null>(null);
   const [pinKey, setPinKey] = useState<string | null>(null);
   const busy = useMemo(() => busyVmIds ?? new Set<number>(), [busyVmIds]);
-  const map = useMemo(() => layout(targets, vms, by, busy), [targets, vms, by, busy]);
+  // Track the width the map is shown at; the layout is recomputed for it.
+  const frame = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(DEFAULT_W);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(MIN_W, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const map = useMemo(() => layout(targets, vms, by, busy, width), [targets, vms, by, busy, width]);
+  const W = map.W;
 
   // The pin is looked up by key on every layout, so it follows its node through a refresh
   // and simply disappears if a regroup or a sync removed the node.
@@ -228,7 +256,7 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
       </header>
 
       <div className="relative overflow-x-auto scrollbar-none">
-        <div className="relative min-w-[760px]">
+        <div ref={frame} className="relative min-w-[760px]">
           <svg viewBox={`0 0 ${W} ${map.H}`} className="block w-full h-auto select-none" role="img" aria-label={summary}>
             <defs>
               <filter id={`${uid}-glow`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={map.H}><feGaussianBlur stdDeviation={6} /></filter>
@@ -284,28 +312,30 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
                 <circle cx={g.x} cy={g.y} r={15} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: g.color }} />
                 <circle cx={g.x} cy={g.y} r={11} style={{ fill: g.color }} />
                 <text x={g.x} y={g.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{g.name.slice(0, 1).toUpperCase()}</text>
-                <text x={g.x} y={g.y - 24} textAnchor="middle" className="fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
-                <text x={g.x} y={g.y + 33} textAnchor="middle" className="fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
+                <text x={g.x} y={g.y - 22} textAnchor="middle" className="estate-label fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
+                <text x={g.x} y={g.y + 29} textAnchor="middle" className="estate-label fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
               </g>
             ))}
 
             {map.vNodes.map((v) => (
               <g key={v.key} {...nodeProps(v.key, `${v.vm.vm_name}, ${powerLabel(v.vm.power_state)}`, { kind: "v", node: v })} onDoubleClick={() => navigate(`/vms/${v.vm.id}`)}>
-                <rect x={v.x - 10} y={v.y - 10} width={230} height={20} fill="transparent" />
+                <rect x={v.x - 10} y={v.y - 10} width={map.colW - 4} height={20} fill="transparent" />
                 <circle cx={v.x} cy={v.y} r={13} style={{ fill: STATE[v.state] }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-15 transition-opacity" />
                 <circle cx={v.x} cy={v.y} r={6} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: STATE[v.state] }} />
                 <circle cx={v.x} cy={v.y} r={3.2} style={{ fill: STATE[v.state] }} />
-                <text x={v.x + 15} y={v.y + 4} className="fill-foreground text-[13px]">{clip(v.vm.vm_name, 26)}</text>
-                {v.busy && <text x={v.x + 15 + Math.min(v.vm.vm_name.length, 26) * 7.3 + 10} y={v.y + 4} className="fill-info text-[11px]">action running</text>}
+                <text x={v.x + 15} y={v.y + 4} className="fill-foreground text-[13px]">{clip(v.vm.vm_name, map.nameMax)}</text>
+                {v.busy && (map.colW > 300
+                  ? <text x={v.x + 15 + Math.min(v.vm.vm_name.length, map.nameMax) * 7.3 + 10} y={v.y + 4} className="fill-info text-[11px]">action running</text>
+                  : <circle cx={v.x} cy={v.y} r={10} fill="none" strokeWidth={1.4} strokeDasharray="3 3" className="stroke-info" />)}
               </g>
             ))}
 
             {map.total === 0 && (
-              <text x={(X_GROUP + X_VM) / 2} y={map.H / 2 + 4} textAnchor="middle" className="fill-muted-foreground text-[13px]">No VMs yet — deploy one or adopt what is already there.</text>
+              <text x={map.emptyX} y={map.H / 2 + 4} textAnchor="middle" className="fill-muted-foreground text-[13px]">No VMs yet — deploy one or adopt what is already there.</text>
             )}
           </svg>
 
-          {pin && <PinCard pin={pin} h={map.H} onClose={() => setPin(null)} />}
+          {pin && <PinCard pin={pin} w={W} h={map.H} onClose={() => setPin(null)} />}
         </div>
       </div>
 
@@ -327,7 +357,7 @@ function Legend({ state, label }: { state: keyof typeof STATE_DOT; label: string
   return <span className="inline-flex items-center gap-1.5"><i className={cn("h-2 w-2 rounded-full", STATE_DOT[state])} />{label}</span>;
 }
 
-function PinCard({ pin, h, onClose }: { pin: Pin; h: number; onClose: () => void }) {
+function PinCard({ pin, w, h, onClose }: { pin: Pin; w: number; h: number; onClose: () => void }) {
   const { x, y } = pin.node;
   // Below the node (above it in the lower half), so the lit path to it stays in view.
   const above = y > h * 0.55;
@@ -364,7 +394,7 @@ function PinCard({ pin, h, onClose }: { pin: Pin; h: number; onClose: () => void
       data-testid="estate-card" role="dialog" aria-label={title}
       onClick={(e) => e.stopPropagation()}
       className="absolute z-20 w-64 rounded-lg border border-border bg-popover/90 p-3 text-13 text-popover-foreground shadow-lg backdrop-blur-md"
-      style={{ left: `${(x / W) * 100}%`, top: `${(y / h) * 100}%`, transform: `translate(-50%, ${above ? "calc(-100% - 26px)" : "26px"})` }}
+      style={{ left: `${Math.min(Math.max((x / w) * 100, 100 * 140 / w), 100 - 100 * 140 / w)}%`, top: `${(y / h) * 100}%`, transform: `translate(-50%, ${above ? "calc(-100% - 26px)" : "26px"})` }}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0"><p className="truncate font-semibold leading-5">{title}</p><p className="truncate text-xs text-muted-foreground">{sub}</p></div>
