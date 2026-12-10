@@ -321,6 +321,8 @@
   background-size: 22px 22px;
   mask-image: radial-gradient(60% 60% at 50% 50%, #000 0%, transparent 100%);
 }
+/* Group labels sit where strands fan out: a page-coloured outline keeps them readable. */
+.estate-label { paint-order: stroke; stroke: hsl(var(--background)); stroke-width: 5px; stroke-linejoin: round; }
 .estate-strands { mix-blend-mode: multiply; }
 .estate-glow { opacity: 0.45; }
 .dark .estate-strands { mix-blend-mode: screen; }

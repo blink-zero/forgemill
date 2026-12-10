@@ -45,7 +45,7 @@ export function Sidebar() {
     <aside
       className={cn(
         "relative z-20 hidden md:flex md:flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200",
-        collapsed ? "md:w-14" : "md:w-56"
+        collapsed ? "md:w-16" : "md:w-56"
       )}
     >
       {/* Brand */}
@@ -55,22 +55,22 @@ export function Sidebar() {
           collapsed ? "px-2 justify-center" : "px-4"
         )}
       >
-        <ForgemillLogo size={22} className="shrink-0" />
+        <ForgemillLogo size={collapsed ? 26 : 22} className="shrink-0" />
         {!collapsed && (
           <span className="text-sm font-semibold ml-2 tracking-tight">Forgemill</span>
         )}
       </div>
 
       {/* Nav sections */}
-      <nav className={cn("flex-1", collapsed ? "px-2 py-2" : "overflow-y-auto px-2.5 py-2")} aria-label="Primary">
+      <nav className={cn("flex-1", collapsed ? "px-3 py-3" : "overflow-y-auto px-2.5 py-2")} aria-label="Primary">
         {navSections.map((section, idx) => (
-          <div key={idx} className={cn(idx > 0 && (collapsed ? "mt-2 pt-2 border-t border-sidebar-border/60" : "mt-3"))}>
+          <div key={idx} className={cn(idx > 0 && (collapsed ? "mt-3 pt-3 border-t border-sidebar-border/60" : "mt-3"))}>
             {!collapsed && section.heading && (
               <div className="px-2 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground/80">
                 {section.heading}
               </div>
             )}
-            <div className="space-y-px">
+            <div className={collapsed ? "space-y-1" : "space-y-px"}>
               {section.items.map((item) => (
                 <NavLink
                   key={item.to}
@@ -79,8 +79,8 @@ export function Sidebar() {
                   aria-label={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn(
-                      "group relative flex items-center rounded-md text-13 font-medium transition-colors h-8",
-                      collapsed ? "justify-center w-9 mx-auto" : "gap-2.5 px-2.5",
+                      "group relative flex items-center rounded-md text-13 font-medium transition-colors",
+                      collapsed ? "justify-center h-10 w-10 mx-auto" : "h-8 gap-2.5 px-2.5",
                       isActive
                         ? "bg-primary/10 text-foreground"
                         : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
@@ -90,14 +90,14 @@ export function Sidebar() {
                   {({ isActive }) => (
                     <>
                       {isActive && (
-                        <span className={cn("absolute top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary", collapsed ? "-left-2" : "left-0")} aria-hidden="true" />
+                        <span className={cn("absolute top-1.5 bottom-1.5 w-0.5 rounded-full bg-primary", collapsed ? "-left-3" : "left-0")} aria-hidden="true" />
                       )}
                       <item.icon
                         className={cn(
-                          "h-[15px] w-[15px] shrink-0",
+                          "shrink-0", collapsed ? "h-5 w-5" : "h-[15px] w-[15px]",
                           isActive ? "text-primary" : "text-muted-foreground/90 group-hover:text-foreground"
                         )}
-                        strokeWidth={isActive ? 2.25 : 2}
+                        strokeWidth={collapsed ? (isActive ? 2 : 1.75) : isActive ? 2.25 : 2}
                       />
                       {!collapsed && <span className="truncate">{item.label}</span>}
                       {collapsed && (
@@ -138,7 +138,7 @@ export function Sidebar() {
 
         {user && collapsed && (
           <div
-            className="mx-auto mb-1 flex h-7 w-7 items-center justify-center rounded bg-primary/15 text-[10px] font-semibold text-primary"
+            className="mx-auto mb-1.5 flex h-9 w-9 items-center justify-center rounded-md bg-primary/15 text-xs font-semibold text-primary"
             title={`${user.display_name || user.username} · ${user.role}`}
           >
             {(user.display_name || user.username).slice(0, 2).toUpperCase()}
@@ -148,11 +148,11 @@ export function Sidebar() {
         {user && collapsed && (
           <button
             onClick={logout}
-            className="mb-1 w-full flex items-center justify-center rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            className="mb-1 mx-auto h-10 w-10 flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
             aria-label="Log out"
             title="Log out"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-5 w-5" />
           </button>
         )}
 
@@ -172,7 +172,7 @@ export function Sidebar() {
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+            {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-3.5 w-3.5" />}
             {!collapsed && <span>Collapse</span>}
           </button>
         </div>
