@@ -2,8 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ManagedVM, Target } from "@/types";
 import { osFamilyLabel } from "@/components/OSBadge";
-import ProviderIcon, { providerLabel } from "@/components/ProviderIcon";
-import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { providerLabel } from "@/components/ProviderIcon";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { X } from "lucide-react";
@@ -18,18 +17,23 @@ import { cn } from "@/lib/utils";
   moving dashed streak. Hovering a node isolates everything connected to it,
   clicking pins a card with the places you would go next.
 
-  It is an ordinary card drawn entirely in theme tokens: strands run from the
-  info colour through primary to the VM's status colour, and only the dark
-  theme adds a glow.
+  It is the hero of the home page and carries the headline numbers itself.
+  In the dark theme the strands are light on a deep stage (screen blending,
+  glow); in the light theme the same drawing is ink on the card (multiply).
+  The chrome around it — type, borders, buttons, badges — is the app's own.
 */
 
 export type EstateGrouping = "os" | "template" | "origin";
+
+export interface EstateStat { label: string; value: number; sub?: string; link: string; tone?: "success" | "warning" | "destructive" | "info" }
 
 interface EstateMapProps {
   targets: Target[];
   vms: ManagedVM[];
   /** VMs with an action running or queued right now. */
   busyVmIds?: Set<number>;
+  /** Headline numbers shown across the top of the stage; each links to its page. */
+  stats?: EstateStat[];
   className?: string;
 }
 
@@ -37,9 +41,11 @@ const MAX_VMS = 40;
 const MAX_GROUPS = 7;
 const GROUP_GAP = 88;
 const W = 1100;
-const X_TARGET = 250, X_GROUP = 560, X_VM = 840;
-// Every colour is a theme token, so the map follows light/dark and reads as part of the app.
-const TOKEN = { target: "hsl(var(--info))", group: "hsl(var(--primary))", bad: "hsl(var(--destructive))", card: "hsl(var(--card))", border: "hsl(var(--border))", ink: "hsl(var(--foreground))" } as const;
+const X_TARGET = 235, X_GROUP = 560, X_VM = 855;
+// Target and group hues are CSS variables on .estate-stage (index.css), with a bright set for the
+// dark theme and a saturated one for light; status colours are the app's own tokens.
+const TARGET_HUES = 6, GROUP_HUES = 8;
+const TOKEN = { bad: "hsl(var(--destructive))", node: "var(--estate-node)", onDisc: "var(--estate-on-disc)", spark: "var(--estate-spark)" } as const;
 const STATE = { on: "hsl(var(--success))", off: "hsl(var(--muted-foreground))", suspended: "hsl(var(--warning))" } as const;
 const STATE_DOT = { on: "bg-success", off: "bg-muted-foreground", suspended: "bg-warning" } as const;
 const GROUPINGS: { key: EstateGrouping; label: string; caption: string }[] = [
@@ -49,8 +55,13 @@ const GROUPINGS: { key: EstateGrouping; label: string; caption: string }[] = [
 ];
 const ORIGIN_LABEL: Record<string, string> = { deployed: "Deployed", adopted: "Adopted", registered: "Registered" };
 
-const HAS_ICON = new Set(["vcenter", "esxi", "proxmox"]);
-const ICON_H = 20, ICON_W = 50; // ProviderIcon tiles are 2.5 : 1
+function providerInitials(type: string): string {
+  const t = type.toLowerCase();
+  if (t.includes("proxmox")) return "PX";
+  if (t.includes("vcenter") || t.includes("vsphere")) return "vC";
+  if (t.includes("esx")) return "ES";
+  return type.slice(0, 2).toUpperCase() || "?";
+}
 
 function groupOf(vm: ManagedVM, by: EstateGrouping): string {
   if (by === "os") return osFamilyLabel(vm.os_type, vm.platform);
@@ -61,8 +72,8 @@ function groupOf(vm: ManagedVM, by: EstateGrouping): string {
 const stateOf = (vm: ManagedVM): keyof typeof STATE => (isPoweredOn(vm.power_state) ? "on" : vm.power_state === "suspended" ? "suspended" : "off");
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-interface TNode { key: string; target: Target; x: number; y: number; count: number; running: number }
-interface GNode { key: string; name: string; x: number; y: number; count: number; targets: number }
+interface TNode { key: string; target: Target; color: string; x: number; y: number; count: number; running: number }
+interface GNode { key: string; name: string; color: string; x: number; y: number; count: number; targets: number }
 interface VNode { key: string; vm: ManagedVM; t: TNode; g: GNode; x: number; y: number; state: keyof typeof STATE; busy: boolean; d: string; delay: number }
 
 function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: Set<number>) {
@@ -96,7 +107,7 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
   const tNodes: TNode[] = targets.map((target, i) => {
     const y = targets.length > 1 ? cy - tSpan / 2 + (i * tSpan) / (targets.length - 1) : cy;
     const mine = all.filter((v) => v.target_id === target.id);
-    return { key: `t${target.id}`, target, x: bow(X_TARGET, y, 70), y, count: mine.length, running: mine.filter((v) => isPoweredOn(v.power_state)).length };
+    return { key: `t${target.id}`, target, color: `var(--estate-t${i % TARGET_HUES})`, x: bow(X_TARGET, y, 70), y, count: mine.length, running: mine.filter((v) => isPoweredOn(v.power_state)).length };
   });
   const tByID = new Map(tNodes.map((t) => [t.target.id, t]));
 
@@ -105,7 +116,7 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
     const idx = shown.map((v, j) => (nameFor(v) === name ? j : -1)).filter((j) => j >= 0);
     const members = all.filter((v) => nameFor(v) === name);
     const y = idx.reduce((a, j) => a + vy(j), 0) / idx.length;
-    return { key: `g${i}`, name, x: X_GROUP, y, count: members.length, targets: new Set(members.map((v) => v.target_id)).size };
+    return { key: `g${i}`, name, color: `var(--estate-g${i % GROUP_HUES})`, x: X_GROUP, y, count: members.length, targets: new Set(members.map((v) => v.target_id)).size };
   });
   // Keep group nodes from sitting on top of each other when their VMs are few.
   if (gNodes.length && gNodes[0].y < 96) gNodes[0].y = 96;
@@ -143,7 +154,7 @@ function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: S
 
 type Pin = { kind: "t"; node: TNode } | { kind: "g"; node: GNode } | { kind: "v"; node: VNode };
 
-export default function EstateMap({ targets, vms, busyVmIds, className }: EstateMapProps) {
+export default function EstateMap({ targets, vms, busyVmIds, stats, className }: EstateMapProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const navigate = useNavigate();
   const [by, setBy] = useState<EstateGrouping>("os");
@@ -182,82 +193,85 @@ export default function EstateMap({ targets, vms, busyVmIds, className }: Estate
   const caption = GROUPINGS.find((g) => g.key === by)!.caption;
   const nodeProps = (key: string, label: string, p: Pin) => ({
     role: "button", tabIndex: 0, "aria-label": label, "data-estate-node": key,
-    className: cn("cursor-pointer outline-hidden transition-opacity duration-200 [&:focus-visible_.estate-ring]:stroke-ring [&:hover_.estate-ring]:stroke-ring", on(key) ? "opacity-100" : "opacity-[0.08]"),
+    className: cn("cursor-pointer outline-hidden transition-opacity duration-200 [&:focus-visible_.estate-halo]:opacity-60 [&:hover_.estate-halo]:opacity-60", on(key) ? "opacity-100" : "opacity-[0.08]"),
     onMouseEnter: () => setHover(key), onMouseLeave: () => setHover(null),
     onFocus: () => setHover(key), onBlur: () => setHover(null),
     onClick: (e: React.MouseEvent) => { e.stopPropagation(); setPin(p); },
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (p.kind === "v" && pin?.node.key === key) navigate(`/vms/${p.node.vm.id}`); else setPin(p); } },
   });
 
-  const summary = map.total === 0
-    ? "No VMs yet"
-    : `${map.total} ${map.total === 1 ? "VM" : "VMs"} on ${targets.length} ${targets.length === 1 ? "target" : "targets"} · ${running} running${busy.size > 0 ? ` · ${busy.size} with an action running` : ""}`;
+  const summary = `${map.total} ${map.total === 1 ? "VM" : "VMs"} on ${targets.length} ${targets.length === 1 ? "target" : "targets"}, ${running} running`;
+  const TONE_TEXT = { success: "text-success", warning: "text-warning", destructive: "text-destructive", info: "text-info" } as const;
 
   return (
-    <Card data-testid="estate-map" aria-label="Estate map" className={cn("relative overflow-hidden", className)} onClick={() => setPin(null)}>
-      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-2 space-y-0">
-        <div className="space-y-1">
-          <CardTitle>Estate</CardTitle>
-          <CardDescription className="text-xs">{summary}</CardDescription>
+    <section data-testid="estate-map" aria-label="Estate map" className={cn("estate-stage relative overflow-hidden rounded-lg border border-border text-foreground shadow-card", className)} onClick={() => setPin(null)}>
+      <header className="relative z-10 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
+          {(stats || []).map((st) => (
+            <Link key={st.label} to={st.link} onClick={(e) => e.stopPropagation()} className="group rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
+              <p className={cn("text-3xl font-semibold tracking-tight tabular-nums leading-none", st.tone && TONE_TEXT[st.tone])}>{st.value}</p>
+              <p className="mt-1.5 text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground group-hover:text-foreground transition-colors">{st.label}</p>
+              {st.sub && <p className="text-2xs text-muted-foreground/80">{st.sub}</p>}
+            </Link>
+          ))}
         </div>
-        <div className="flex items-center border border-border rounded-md overflow-hidden" role="group" aria-label="Group VMs by">
+        <div className="flex items-center gap-1.5" role="group" aria-label="Group VMs by">
           {GROUPINGS.map((g) => (
             <button
               key={g.key} type="button" aria-pressed={by === g.key}
               onClick={(e) => { e.stopPropagation(); setBy(g.key); if (pinKey?.startsWith("g")) setPinKey(null); }}
-              className={cn("px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                by === g.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-accent")}
+              className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                by === g.key ? "border-primary/50 bg-primary/15 text-foreground" : "border-border bg-background/40 text-muted-foreground hover:text-foreground")}
             >{g.label}</button>
           ))}
         </div>
-      </CardHeader>
+      </header>
 
-      <div className="relative overflow-x-auto scrollbar-none border-t border-border">
+      <div className="relative overflow-x-auto scrollbar-none">
         <div className="relative min-w-[760px]">
           <svg viewBox={`0 0 ${W} ${map.H}`} className="block w-full h-auto select-none" role="img" aria-label={summary}>
             <defs>
-              <filter id={`${uid}-glow`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={map.H}><feGaussianBlur stdDeviation={5} /></filter>
+              <filter id={`${uid}-glow`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={map.H}><feGaussianBlur stdDeviation={6} /></filter>
               {map.vNodes.map((v) => (
                 <linearGradient key={v.key} id={`${uid}-${v.key}`} gradientUnits="userSpaceOnUse" x1={v.t.x} y1={0} x2={v.x} y2={0}>
-                  <stop offset={0} style={{ stopColor: v.t.target.status === "error" ? TOKEN.bad : TOKEN.target }} />
-                  <stop offset={0.52} style={{ stopColor: TOKEN.group }} />
+                  <stop offset={0} style={{ stopColor: v.t.color }} />
+                  <stop offset={0.52} style={{ stopColor: v.g.color }} />
                   <stop offset={1} style={{ stopColor: STATE[v.state] }} />
                 </linearGradient>
               ))}
             </defs>
 
-            {map.guides.map((d, i) => <path key={i} d={d} fill="none" style={{ stroke: TOKEN.border }} strokeDasharray="2 6" />)}
+            {map.guides.map((d, i) => <path key={i} d={d} fill="none" className="stroke-foreground/10" strokeDasharray="2 6" />)}
             {["Targets", caption, "Virtual machines"].map((c, i) => (
-              <text key={c} x={map.capX[i]} y={28} textAnchor="middle" className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.08em]">{c}</text>
+              <text key={c} x={map.capX[i]} y={28} textAnchor="middle" className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.1em]">{c}</text>
             ))}
 
-            <g fill="none">
-              {/* The glow belongs to the dark theme; on a light card it would only smudge. */}
-              <g filter={`url(#${uid}-glow)`} className="hidden dark:block">
+            <g fill="none" className="estate-strands">
+              <g filter={`url(#${uid}-glow)`} className="estate-glow">
                 {map.vNodes.map((v) => (
-                  <path key={v.key} d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={7} className="transition-opacity duration-200" opacity={on(v.key) ? (v.state === "on" ? 0.4 : 0.15) : 0.02} />
+                  <path key={v.key} d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={9} className="transition-opacity duration-200" opacity={on(v.key) ? (v.state === "on" ? 0.5 : 0.22) : 0.03} />
                 ))}
               </g>
               {map.vNodes.map((v) => (
-                <g key={v.key} className="transition-opacity duration-200" opacity={on(v.key) ? 1 : 0.08}>
-                  <path d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={v.state === "on" ? 2 : 1.4} opacity={v.state === "on" ? 0.9 : 0.5} />
-                  {v.state === "on" && <path d={v.d} style={{ stroke: TOKEN.ink, animationDelay: `${v.delay.toFixed(2)}s` }} strokeWidth={2.4} strokeLinecap="round" opacity={0.85} className="estate-particle" />}
-                  {v.busy && <path d={v.d} style={{ stroke: TOKEN.ink }} strokeWidth={1.4} opacity={0.8} className="estate-busy" />}
+                <g key={v.key} className="transition-opacity duration-200" opacity={on(v.key) ? 1 : 0.07}>
+                  <path d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={v.state === "on" ? 2.2 : 1.4} opacity={v.state === "on" ? 0.95 : 0.55} />
+                  {v.state === "on" && <path d={v.d} style={{ stroke: TOKEN.spark, animationDelay: `${v.delay.toFixed(2)}s` }} strokeWidth={2.6} strokeLinecap="round" opacity={0.9} className="estate-particle" />}
+                  {v.busy && <path d={v.d} style={{ stroke: TOKEN.spark }} strokeWidth={1.6} opacity={0.9} className="estate-busy" />}
                 </g>
               ))}
             </g>
 
             {map.tNodes.map((t) => {
               const bad = t.target.status === "error";
-              const icon = HAS_ICON.has(t.target.type);
+              const c = bad ? TOKEN.bad : t.color;
               return (
                 <g key={t.key} {...nodeProps(t.key, `Target ${t.target.name}, ${t.count} VMs`, { kind: "t", node: t })}>
-                  <rect x={t.x - ICON_W / 2 - 4} y={t.y - ICON_H / 2 - 4} width={ICON_W + 8} height={ICON_H + 8} rx={7} strokeWidth={1.5} className="estate-ring transition-colors" style={{ fill: TOKEN.card, stroke: bad ? TOKEN.bad : TOKEN.border }} />
-                  {icon
-                    ? <g transform={`translate(${t.x - ICON_W / 2},${t.y - ICON_H / 2})`}><ProviderIcon type={t.target.type} size={ICON_H} /></g>
-                    : <text x={t.x} y={t.y + 4} textAnchor="middle" className="fill-foreground text-[11px] font-semibold">{clip(t.target.type || "?", 6)}</text>}
-                  <text x={t.x - ICON_W / 2 - 14} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 24)}</text>
-                  <text x={t.x - ICON_W / 2 - 14} y={t.y + 13} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>
+                  <circle cx={t.x} cy={t.y} r={26} style={{ fill: c }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
+                  <circle cx={t.x} cy={t.y} r={17} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: c }} />
+                  <circle cx={t.x} cy={t.y} r={13} style={{ fill: c }} />
+                  <text x={t.x} y={t.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{providerInitials(t.target.type)}</text>
+                  <text x={t.x - 27} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 24)}</text>
+                  <text x={t.x - 27} y={t.y + 13} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>
                     {bad ? "unreachable" : `${providerLabel(t.target.type)}${t.target.deploy_supported === false ? " · inventory-only" : ""} · ${t.count} ${t.count === 1 ? "VM" : "VMs"}`}
                   </text>
                 </g>
@@ -266,19 +280,21 @@ export default function EstateMap({ targets, vms, busyVmIds, className }: Estate
 
             {map.gNodes.map((g) => (
               <g key={g.key} {...nodeProps(g.key, `${g.name}, ${g.count} VMs`, { kind: "g", node: g })}>
-                <circle cx={g.x} cy={g.y} r={16} fill="transparent" />
-                <circle cx={g.x} cy={g.y} r={8} strokeWidth={1.5} className="estate-ring transition-colors" style={{ fill: TOKEN.card, stroke: TOKEN.group }} />
-                <circle cx={g.x} cy={g.y} r={3.5} style={{ fill: TOKEN.group }} />
-                <text x={g.x} y={g.y - 17} textAnchor="middle" className="fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
-                <text x={g.x} y={g.y + 25} textAnchor="middle" className="fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
+                <circle cx={g.x} cy={g.y} r={24} style={{ fill: g.color }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
+                <circle cx={g.x} cy={g.y} r={15} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: g.color }} />
+                <circle cx={g.x} cy={g.y} r={11} style={{ fill: g.color }} />
+                <text x={g.x} y={g.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{g.name.slice(0, 1).toUpperCase()}</text>
+                <text x={g.x} y={g.y - 24} textAnchor="middle" className="fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
+                <text x={g.x} y={g.y + 33} textAnchor="middle" className="fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
               </g>
             ))}
 
             {map.vNodes.map((v) => (
               <g key={v.key} {...nodeProps(v.key, `${v.vm.vm_name}, ${powerLabel(v.vm.power_state)}`, { kind: "v", node: v })} onDoubleClick={() => navigate(`/vms/${v.vm.id}`)}>
                 <rect x={v.x - 10} y={v.y - 10} width={230} height={20} fill="transparent" />
-                <circle cx={v.x} cy={v.y} r={6} strokeWidth={1.5} className="estate-ring transition-colors" style={{ fill: TOKEN.card, stroke: STATE[v.state] }} />
-                <circle cx={v.x} cy={v.y} r={3} style={{ fill: STATE[v.state] }} />
+                <circle cx={v.x} cy={v.y} r={13} style={{ fill: STATE[v.state] }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-15 transition-opacity" />
+                <circle cx={v.x} cy={v.y} r={6} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: STATE[v.state] }} />
+                <circle cx={v.x} cy={v.y} r={3.2} style={{ fill: STATE[v.state] }} />
                 <text x={v.x + 15} y={v.y + 4} className="fill-foreground text-[13px]">{clip(v.vm.vm_name, 26)}</text>
                 {v.busy && <text x={v.x + 15 + Math.min(v.vm.vm_name.length, 26) * 7.3 + 10} y={v.y + 4} className="fill-info text-[11px]">action running</text>}
               </g>
@@ -293,7 +309,7 @@ export default function EstateMap({ targets, vms, busyVmIds, className }: Estate
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-border px-4 py-2.5 text-xs text-muted-foreground">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 pb-3.5 text-xs text-muted-foreground">
         <span>
           {map.hidden > 0
             ? <>Showing {map.vNodes.length} of {map.total} VMs · <Link to="/vms" className="text-foreground hover:text-primary transition-colors" onClick={(e) => e.stopPropagation()}>View all →</Link></>
@@ -303,7 +319,7 @@ export default function EstateMap({ targets, vms, busyVmIds, className }: Estate
           <Legend state="on" label="Running" /><Legend state="off" label="Stopped" /><Legend state="suspended" label="Suspended" />
         </span>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -347,7 +363,7 @@ function PinCard({ pin, h, onClose }: { pin: Pin; h: number; onClose: () => void
     <div
       data-testid="estate-card" role="dialog" aria-label={title}
       onClick={(e) => e.stopPropagation()}
-      className="absolute z-20 w-64 rounded-lg border border-border bg-popover p-3 text-13 text-popover-foreground shadow-lg"
+      className="absolute z-20 w-64 rounded-lg border border-border bg-popover/90 p-3 text-13 text-popover-foreground shadow-lg backdrop-blur-md"
       style={{ left: `${(x / W) * 100}%`, top: `${(y / h) * 100}%`, transform: `translate(-50%, ${above ? "calc(-100% - 26px)" : "26px"})` }}
     >
       <div className="flex items-start justify-between gap-2">
