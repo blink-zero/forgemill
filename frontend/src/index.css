@@ -294,24 +294,23 @@
 }
 
 /* Estate map (home). The stage has its own hues for targets and groups: bright ones that glow
-   on the dark theme's deep stage, saturated ones that read as ink on the light card. */
+   in the dark theme, saturated ones that read as ink in the light one. It has no surface of its
+   own: it sits straight on the page background, with only a soft wash behind the strands. */
 .estate-stage {
   --estate-t0: #0284c7; --estate-t1: #0891b2; --estate-t2: #0d9488; --estate-t3: #2563eb; --estate-t4: #059669; --estate-t5: #0ea5e9;
   --estate-g0: #7c3aed; --estate-g1: #c026d3; --estate-g2: #4f46e5; --estate-g3: #6366f1; --estate-g4: #8b5cf6; --estate-g5: #d946ef; --estate-g6: #4338ca; --estate-g7: #a855f7;
-  --estate-node: hsl(var(--card)); --estate-on-disc: #fff; --estate-spark: hsl(var(--foreground));
+  --estate-node: hsl(var(--background)); --estate-on-disc: #fff; --estate-spark: hsl(var(--foreground));
   background:
-    radial-gradient(60% 70% at 18% 45%, hsl(199 89% 48% / 0.07) 0%, transparent 70%),
-    radial-gradient(55% 70% at 85% 55%, hsl(271 81% 56% / 0.06) 0%, transparent 70%),
-    hsl(var(--card));
+    radial-gradient(42% 58% at 30% 50%, hsl(199 89% 48% / 0.07) 0%, transparent 70%),
+    radial-gradient(38% 58% at 72% 52%, hsl(271 81% 56% / 0.06) 0%, transparent 70%);
 }
 .dark .estate-stage {
   --estate-t0: #38bdf8; --estate-t1: #22d3ee; --estate-t2: #2dd4bf; --estate-t3: #60a5fa; --estate-t4: #34d399; --estate-t5: #7dd3fc;
   --estate-g0: #a78bfa; --estate-g1: #e879f9; --estate-g2: #818cf8; --estate-g3: #93a5fd; --estate-g4: #c4b5fd; --estate-g5: #f0abfc; --estate-g6: #a5b4fc; --estate-g7: #d8b4fe;
-  --estate-node: #0b0d16; --estate-on-disc: #07080d; --estate-spark: #fff;
+  --estate-node: hsl(var(--background)); --estate-on-disc: #07080d; --estate-spark: #fff;
   background:
-    radial-gradient(60% 70% at 18% 45%, #0f1a2e 0%, transparent 70%),
-    radial-gradient(55% 70% at 85% 55%, #1a1230 0%, transparent 70%),
-    hsl(var(--sidebar));
+    radial-gradient(42% 58% at 30% 50%, #0f1a2e 0%, transparent 70%),
+    radial-gradient(38% 58% at 72% 52%, #1a1230 0%, transparent 70%);
 }
 .estate-stage::before {
   content: "";

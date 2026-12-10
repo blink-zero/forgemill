@@ -295,7 +295,7 @@ This prevents secrets from appearing in `docker inspect` output or process listi
 - Secrets encrypted at rest (AES-256-GCM)
 
 ### Dashboard
-- **Estate map**: every VM drawn as a strand from the target that hosts it, through its OS (or template, or origin), to the VM itself — drawn in the app's own theme colours, ending in the VM's power state, with a moving streak on VMs that have an action running. Hover a node to trace everything connected to it; click for a card that links to the VM, the target or a deploy
+- **Estate map**: every VM drawn as a strand from the target that hosts it, through its OS (or template, or origin), to the VM itself — glowing on the page itself, ending in the VM's power state, with a moving streak on VMs that have an action running. Hover a node to trace everything connected to it; click for a card that links to the VM, the target or a deploy
 - Instrument tiles with a breakdown under each number: VMs (running / stopped), deployments (today), targets (connected / inventory-only), templates (built by the Factory), actions ready to run
 - One **Needs attention** list: unreachable targets, deployments that failed in the last 24 hours, evaluation licenses ending within two weeks, unmanaged VMs waiting to be adopted, inventory-only targets, deployments in progress — each a link to the page that fixes it
 - Recent activity feed combining deployments and executions, target health, and auto-refresh

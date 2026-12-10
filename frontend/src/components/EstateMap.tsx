@@ -18,8 +18,8 @@ import { cn } from "@/lib/utils";
   clicking pins a card with the places you would go next.
 
   It is the hero of the home page and carries the headline numbers itself.
-  In the dark theme the strands are light on a deep stage (screen blending,
-  glow); in the light theme the same drawing is ink on the card (multiply).
+  In the dark theme the strands are light straight on the page (screen blending,
+  glow); in the light theme the same drawing is ink on the page (multiply).
   The chrome around it — type, borders, buttons, badges — is the app's own.
 */
 
@@ -204,8 +204,8 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
   const TONE_TEXT = { success: "text-success", warning: "text-warning", destructive: "text-destructive", info: "text-info" } as const;
 
   return (
-    <section data-testid="estate-map" aria-label="Estate map" className={cn("estate-stage relative overflow-hidden rounded-lg border border-border text-foreground shadow-card", className)} onClick={() => setPin(null)}>
-      <header className="relative z-10 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-4">
+    <section data-testid="estate-map" aria-label="Estate map" className={cn("estate-stage relative text-foreground", className)} onClick={() => setPin(null)}>
+      <header className="relative z-10 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 pt-1">
         <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
           {(stats || []).map((st) => (
             <Link key={st.label} to={st.link} onClick={(e) => e.stopPropagation()} className="group rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
@@ -309,7 +309,7 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
         </div>
       </div>
 
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 pb-3.5 text-xs text-muted-foreground">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 pb-1 text-xs text-muted-foreground">
         <span>
           {map.hidden > 0
             ? <>Showing {map.vNodes.length} of {map.total} VMs · <Link to="/vms" className="text-foreground hover:text-primary transition-colors" onClick={(e) => e.stopPropagation()}>View all →</Link></>
