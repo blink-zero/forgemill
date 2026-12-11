@@ -124,4 +124,11 @@ func TestDeploymentGetAndListsShareColumns(t *testing.T) {
 	if len(recent) != 1 || !reflect.DeepEqual(recent[0], want) {
 		t.Errorf("GetRecentDeployments disagrees with Get: %+v", recent)
 	}
+	times, err := database.DeploymentTimesSince(14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(times) != 1 || !times[0].Equal(got.CreatedAt) {
+		t.Errorf("DeploymentTimesSince: got %v, want [%v]", times, got.CreatedAt)
+	}
 }

@@ -1,430 +1,352 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ArrowUpRight } from "lucide-react";
 import type { ManagedVM, Target } from "@/types";
 import { osFamilyLabel } from "@/components/OSBadge";
 import { providerLabel } from "@/components/ProviderIcon";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { X } from "lucide-react";
-import { isPoweredOn, powerLabel, powerVariant } from "@/lib/status";
-import { vmAddress } from "@/lib/vmAddress";
+import { isPoweredOn, powerLabel } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { OS_MARKS, PROVIDER_MARKS, type BrandMark } from "@/components/brandMarks";
 
 /*
-  The estate map: one strand per VM, running from the target that hosts it,
-  through a grouping (OS, template or origin), to the VM itself. Strands end
-  in the VM's power-state colour; a VM with an action in flight carries a
-  moving dashed streak. Hovering a node isolates everything connected to it,
-  clicking pins a card with the places you would go next.
-
-  It is the hero of the home page and carries the headline numbers itself.
-  In the dark theme the strands are light straight on the page (screen blending,
-  glow); in the light theme the same drawing is ink on the page (multiply).
-  The chrome around it — type, borders, buttons, badges — is the app's own.
+  The estate as one flow. Every VM is a line: it leaves the target that hosts it, gathers at the
+  estate count, passes the hub (one dot per VM), fans out to a grouping (OS, template or origin)
+  and ends in its power state. The lines are ink; colour is kept for power state. Pointing at a
+  target, group or state lights its lines and lists its VMs on the hub; a click keeps the list
+  open so a VM can be opened from it. The other headline numbers sit in a strip of cards below.
 */
 
 export type EstateGrouping = "os" | "template" | "origin";
 
-export interface EstateStat { label: string; value: number; sub?: string; link: string; tone?: "success" | "warning" | "destructive" | "info" }
+export interface EstateStat { label: string; value: number; sub?: string; link: string; spark?: number[]; parts?: { n: number; tone: keyof typeof PART }[] }
 
-interface EstateMapProps {
-  targets: Target[];
-  vms: ManagedVM[];
-  /** VMs with an action running or queued right now. */
-  busyVmIds?: Set<number>;
-  /** Headline numbers shown across the top of the stage; each links to its page. */
-  stats?: EstateStat[];
-  className?: string;
-}
-
-const MAX_VMS = 48;
-const MAX_GROUPS = 6;
-const GROUP_GAP = 86;
-// The drawing is laid out at the width it is shown at (one unit = one pixel), so a wide page gets a
-// wider map rather than a magnified one. Below MIN_W it scrolls sideways instead of squeezing.
-const MIN_W = 760, DEFAULT_W = 1100;
-// A busy estate folds its VM column into several: about this many rows each, this wide at least.
-const ROWS_PER_COL = 12, COL_MIN_W = 200;
-// Target and group hues are CSS variables on .estate-stage (index.css), with a bright set for the
-// dark theme and a saturated one for light; status colours are the app's own tokens.
-const TARGET_HUES = 6, GROUP_HUES = 8;
-const TOKEN = { bad: "hsl(var(--destructive))", node: "var(--estate-node)", onDisc: "var(--estate-on-disc)", spark: "var(--estate-spark)" } as const;
+const W = 1400, H = 500, CY = 250, OX = 806, X_IN = 556, X_OUT = OX + 126, X_GROUP = 1076, X_STATE = 1252;
+const INK = "hsl(var(--foreground) / 0.85)";
+const FAINT = "hsl(var(--foreground) / 0.16)";
 const STATE = { on: "hsl(var(--success))", off: "hsl(var(--muted-foreground))", suspended: "hsl(var(--warning))" } as const;
-const STATE_DOT = { on: "bg-success", off: "bg-muted-foreground", suspended: "bg-warning" } as const;
-const GROUPINGS: { key: EstateGrouping; label: string; caption: string }[] = [
-  { key: "os", label: "By OS", caption: "Operating system" },
-  { key: "template", label: "By template", caption: "Template" },
-  { key: "origin", label: "By origin", caption: "Origin" },
-];
+const STATE_LABEL = { on: "Running", off: "Stopped", suspended: "Suspended" } as const;
+const PART = { success: "bg-success", warning: "bg-warning", destructive: "bg-destructive", primary: "bg-foreground/70", muted: "bg-muted-foreground/40" } as const;
+type St = keyof typeof STATE;
+const GROUPINGS: { key: EstateGrouping; label: string }[] = [{ key: "os", label: "By OS" }, { key: "template", label: "By template" }, { key: "origin", label: "By origin" }];
 const ORIGIN_LABEL: Record<string, string> = { deployed: "Deployed", adopted: "Adopted", registered: "Registered" };
+const MAX_GROUPS = 5, DENSE = 80, DOT_MAX = 60, PANEL_ROWS = 8;
+const STATE_RANK: Record<St, number> = { suspended: 0, off: 1, on: 2 };
 
-/** A vendor mark centred on a node, in the disc's ink colour. */
-function NodeMark({ mark, x, y, size }: { mark: BrandMark; x: number; y: number; size: number }) {
-  const h = size * (mark.scale ?? 1);
-  // A mark with its own box is a wordmark: let it run wider than it is tall.
-  const w = mark.box ? size * 2.3 : h;
-  return (
-    <svg x={x - w / 2} y={y - h / 2} width={w} height={h} viewBox={mark.box ?? "0 0 24 24"} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-      <path d={mark.path} style={{ fill: TOKEN.onDisc }} />
-    </svg>
-  );
-}
-
-function providerInitials(type: string): string {
-  const t = type.toLowerCase();
-  if (t.includes("proxmox")) return "PX";
-  if (t.includes("vcenter") || t.includes("vsphere")) return "vC";
-  if (t.includes("esx")) return "ES";
-  return type.slice(0, 2).toUpperCase() || "?";
-}
-
+const stateOf = (vm: ManagedVM): St => (isPoweredOn(vm.power_state) ? "on" : vm.power_state === "suspended" ? "suspended" : "off");
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 function groupOf(vm: ManagedVM, by: EstateGrouping): string {
   if (by === "os") return osFamilyLabel(vm.os_type, vm.platform);
   if (by === "template") return vm.template_name || "No template";
   return ORIGIN_LABEL[vm.origin || "deployed"] || vm.origin || "Deployed";
 }
+const spread = (n: number, gap: number, max: number) => { const span = n > 1 ? Math.min(max, (n - 1) * gap) : 0; return (i: number) => (n > 1 ? CY - span / 2 + (i * span) / (n - 1) : CY); };
+const curve = (x1: number, y1: number, x2: number, y2: number, lead = "M") => { const m = (x1 + x2) / 2; return `${lead}${x1},${y1}C${m},${y1} ${m},${y2} ${x2},${y2}`; };
 
-const stateOf = (vm: ManagedVM): keyof typeof STATE => (isPoweredOn(vm.power_state) ? "on" : vm.power_state === "suspended" ? "suspended" : "off");
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+// A filled band between two stacks: centre and half-height at each end. `f` narrows it around its centre.
+type Rib = { x1: number; c1: number; h1: number; x2: number; c2: number; h2: number };
+const rib = ({ x1, c1, h1, x2, c2, h2 }: Rib, f = 1) => {
+  const a = Math.max(0.5, h1 * f), b = Math.max(0.5, h2 * f), m = (x1 + x2) / 2;
+  return `M${x1},${c1 - a}C${m},${c1 - a} ${m},${c2 - b} ${x2},${c2 - b}L${x2},${c2 + b}C${m},${c2 + b} ${m},${c1 + a} ${x1},${c1 + a}Z`;
+};
 
-interface TNode { key: string; target: Target; color: string; x: number; y: number; count: number; running: number }
-interface GNode { key: string; name: string; color: string; x: number; y: number; count: number; targets: number }
-interface VNode { key: string; vm: ManagedVM; t: TNode; g: GNode; x: number; y: number; state: keyof typeof STATE; busy: boolean; d: string; delay: number }
-
-function layout(targets: Target[], vms: ManagedVM[], by: EstateGrouping, busy: Set<number>, W: number) {
-  const known = new Set(targets.map((t) => t.id));
-  const all = vms.filter((v) => known.has(v.target_id));
-
-  // Groups by size; the long tail collapses into "Other" so the middle column stays readable.
-  const sizes = new Map<string, number>();
-  for (const v of all) sizes.set(groupOf(v, by), (sizes.get(groupOf(v, by)) || 0) + 1);
-  const ranked = [...sizes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([n]) => n);
-  const kept = ranked.length > MAX_GROUPS + 1 ? ranked.slice(0, MAX_GROUPS) : ranked;
-  const nameFor = (v: ManagedVM) => (kept.includes(groupOf(v, by)) ? groupOf(v, by) : "Other");
-  const groupOrder = kept.length < ranked.length ? [...kept, "Other"] : kept;
-
-  const tIndex = new Map(targets.map((t, i) => [t.id, i]));
-  const sorted = [...all].sort((a, b) =>
-    groupOrder.indexOf(nameFor(a)) - groupOrder.indexOf(nameFor(b)) ||
-    (tIndex.get(a.target_id) ?? 0) - (tIndex.get(b.target_id) ?? 0) ||
-    a.vm_name.localeCompare(b.vm_name));
-  const shown = sorted.slice(0, MAX_VMS);
-  const shownGroups = groupOrder.filter((g) => shown.some((v) => nameFor(v) === g));
-
-  const n = shown.length;
-  // Depth is the enemy of a glanceable map: past a dozen VMs the column folds into as many as fit.
-  const cols = Math.max(1, Math.min(Math.ceil(n / ROWS_PER_COL), Math.floor((W * 0.44) / COL_MIN_W)));
-  const multi = cols > 1;
-  const rows = Math.ceil(n / cols);
-  const X_TARGET = multi ? Math.max(218, W * 0.17) : W * 0.215;
-  const X_GROUP = multi ? Math.max(X_TARGET + 170, W * 0.38) : W * 0.51;
-  const X_VM = multi ? W * 0.57 : W * 0.775;
-  const colW = multi ? (W - X_VM - 8) / cols : W - X_VM - 8;
-  const kT = multi ? 36 : 70, kV = multi ? 0 : -60;
-  const nameMax = Math.max(8, Math.min(26, Math.floor((colW - 26) / 7.3)));
-  // Columns are staggered by a fraction of a row, so a strand bound for a far column runs between
-  // the names of the nearer ones instead of through them.
-  const step = multi ? (cols === 2 ? 26 : 30) : n > 1 ? Math.min(30, Math.max(19, 600 / (n - 1))) : 0;
-  const stagger = multi ? step / cols : 0;
-  const span = Math.max(rows - 1, 0) * step + (multi ? (cols - 1) * stagger : 0);
-  const H = Math.max(multi ? 400 : 440, span + 150, (targets.length - 1) * 64 + 170, (shownGroups.length - 1) * GROUP_GAP + 180);
-  const cy = H / 2, half = Math.max(span / 2, 1);
-  // Columns sit on gentle arcs; the bend is capped so a tall, sparse map does not swing its ends across the stage.
-  const bow = (x: number, y: number, k: number) => x + k * Math.min(1.2, Math.pow((y - cy) / Math.max(half, 120), 2));
-
-  const tSpan = targets.length > 1 ? Math.min(H - 170, Math.max((targets.length - 1) * 64, half * 1.45)) : 0;
-  const tNodes: TNode[] = targets.map((target, i) => {
-    const y = targets.length > 1 ? cy - tSpan / 2 + (i * tSpan) / (targets.length - 1) : cy;
-    const mine = all.filter((v) => v.target_id === target.id);
-    return { key: `t${target.id}`, target, color: `var(--estate-t${i % TARGET_HUES})`, x: bow(X_TARGET, y, kT), y, count: mine.length, running: mine.filter((v) => isPoweredOn(v.power_state)).length };
-  });
-  const tByID = new Map(tNodes.map((t) => [t.target.id, t]));
-
-  const vy = (i: number) => (n > 1 ? cy - half + Math.floor(i / cols) * step + (i % cols) * stagger : cy);
-  const gNodes: GNode[] = shownGroups.map((name, i) => {
-    const idx = shown.map((v, j) => (nameFor(v) === name ? j : -1)).filter((j) => j >= 0);
-    const members = all.filter((v) => nameFor(v) === name);
-    const y = idx.reduce((a, j) => a + vy(j), 0) / idx.length;
-    return { key: `g${i}`, name, color: `var(--estate-g${i % GROUP_HUES})`, x: X_GROUP, y, count: members.length, targets: new Set(members.map((v) => v.target_id)).size };
-  });
-  // Keep group nodes from sitting on top of each other when their VMs are few.
-  if (gNodes.length && gNodes[0].y < 90) gNodes[0].y = 90;
-  for (let i = 1; i < gNodes.length; i++) if (gNodes[i].y - gNodes[i - 1].y < GROUP_GAP) gNodes[i].y = gNodes[i - 1].y + GROUP_GAP;
-  // Pushed past the bottom: pull back up from the last one, keeping the gap.
-  for (let i = gNodes.length - 1; i >= 0; i--) { const max = i === gNodes.length - 1 ? H - 70 : gNodes[i + 1].y - GROUP_GAP; if (gNodes[i].y > max) gNodes[i].y = max; }
-  const gByName = new Map(gNodes.map((g) => [g.name, g]));
-
-  const perT = new Map<string, number>(), perG = new Map<string, number>();
-  const seenT = new Map<string, number>(), seenG = new Map<string, number>();
-  for (const v of shown) {
-    const t = tByID.get(v.target_id)!, g = gByName.get(nameFor(v))!;
-    perT.set(t.key, (perT.get(t.key) || 0) + 1); perG.set(g.key, (perG.get(g.key) || 0) + 1);
-  }
-  const vNodes: VNode[] = shown.map((vm, i) => {
-    const t = tByID.get(vm.target_id)!, g = gByName.get(nameFor(vm))!;
-    const ti = (seenT.get(t.key) || 0) + 1, gi = (seenG.get(g.key) || 0) + 1;
-    seenT.set(t.key, ti); seenG.set(g.key, gi);
-    const y = vy(i), x0 = bow(X_VM, y, kV), x = x0 + (i % cols) * colW;
-    // Fan the strands a little where they meet a node, so a bundle reads as many lines rather than one.
-    const a = t.y + (ti - (perT.get(t.key)! + 1) / 2) * 2.2;
-    const b = g.y + (gi - (perG.get(g.key)! + 1) / 2) * 2.6;
-    const m1 = (t.x + g.x) / 2, m2 = (g.x + x0) / 2;
-    const d = `M${t.x},${a}C${m1},${a} ${m1},${b} ${g.x},${b}C${m2},${b} ${m2},${y} ${x0},${y}${x > x0 ? `H${x}` : ""}`;
-    return { key: `v${vm.id}`, vm, t, g, x, y, state: stateOf(vm), busy: busy.has(vm.id), d, delay: -((i * 0.61) % 2.6) };
-  });
-
-  const guides = [[X_TARGET, kT], [X_GROUP, 0], [X_VM, kV]].map(([x, k]) => {
-    let d = "";
-    for (let y = 46; y <= H - 30; y += 12) d += `${d ? "L" : "M"}${bow(x, y, k).toFixed(1)},${y}`;
-    return d;
-  });
-  return { H, tNodes, gNodes, vNodes, guides, hidden: all.length - shown.length, total: all.length, capX: [bow(X_TARGET, 46, kT), X_GROUP, multi ? X_VM + (W - X_VM) / 2 - 20 : bow(X_VM, 46, kV)], W, colW, nameMax, emptyX: (X_GROUP + X_VM) / 2 };
+function Mark({ mark, x, y, size }: { mark: BrandMark; x: number; y: number; size: number }) {
+  const h = size * (mark.scale ?? 1), w = mark.box ? size * 2.1 : h;
+  return <svg x={x - w / 2} y={y - h / 2} width={w} height={h} viewBox={mark.box ?? "0 0 24 24"} aria-hidden="true"><path d={mark.path} style={{ fill: INK }} /></svg>;
 }
 
-type Pin = { kind: "t"; node: TNode } | { kind: "g"; node: GNode } | { kind: "v"; node: VNode };
-
-export default function EstateMap({ targets, vms, busyVmIds, stats, className }: EstateMapProps) {
+export default function EstateMap({ targets, vms, busyVmIds, stats, className }: { targets: Target[]; vms: ManagedVM[]; busyVmIds?: Set<number>; stats?: EstateStat[]; className?: string }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const navigate = useNavigate();
   const [by, setBy] = useState<EstateGrouping>("os");
-  const [hover, setHover] = useState<string | null>(null);
-  const [pinKey, setPinKey] = useState<string | null>(null);
-  const busy = useMemo(() => busyVmIds ?? new Set<number>(), [busyVmIds]);
-  // Track the width the map is shown at; the layout is recomputed for it.
-  const frame = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(DEFAULT_W);
-  useEffect(() => {
-    const el = frame.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(MIN_W, Math.round(e.contentRect.width))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const map = useMemo(() => layout(targets, vms, by, busy, width), [targets, vms, by, busy, width]);
-  const W = map.W;
+  const [focus, setFocus] = useState<string | null>(null);
+  const [pin, setPin] = useState<string | null>(null);
 
-  // The pin is looked up by key on every layout, so it follows its node through a refresh
-  // and simply disappears if a regroup or a sync removed the node.
-  const pin = useMemo<Pin | null>(() => {
-    if (!pinKey) return null;
-    const t = map.tNodes.find((x) => x.key === pinKey); if (t) return { kind: "t", node: t };
-    const g = map.gNodes.find((x) => x.key === pinKey); if (g) return { kind: "g", node: g };
-    const v = map.vNodes.find((x) => x.key === pinKey); if (v) return { kind: "v", node: v };
-    return null;
-  }, [map, pinKey]);
-  const setPin = (p: Pin | null) => setPinKey(p ? p.node.key : null);
-  useEffect(() => {
-    if (!pin) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPinKey(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [pin]);
+  const m = useMemo(() => {
+    const known = new Set(targets.map((t) => t.id));
+    const all = vms.filter((v) => known.has(v.target_id));
+    const n = all.length;
+    const sp = Math.min(4.2, (n > 16 ? 88 : 54) / Math.max(n, 1)), lw = Math.max(0.9, Math.min(2.6, sp * 0.55));
 
-  const focus = hover ?? pin?.node.key ?? null;
-  const lit = useMemo(() => {
-    if (!focus) return null;
-    const s = new Set<string>([focus]);
-    for (const v of map.vNodes) if (v.key === focus || v.t.key === focus || v.g.key === focus) { s.add(v.key); s.add(v.t.key); s.add(v.g.key); }
-    return s;
-  }, [focus, map]);
-  const on = (key: string) => !lit || lit.has(key);
+    const tY = spread(targets.length, 78, 330), tHalf = Math.max(Math.abs(tY(0) - CY), 1);
+    const arcX = (y: number) => 268 + 40 * (1 - Math.pow((y - CY) / (tHalf + 56), 2));
+    const tNodes = targets.map((target, i) => ({ key: `t${target.id}`, target, x: arcX(tY(i)), y: tY(i), count: all.filter((v) => v.target_id === target.id).length }));
+    const tBy = new Map(tNodes.map((t) => [t.target.id, t]));
+    let arc = "";
+    for (let y = tY(0) - 56; y <= tY(targets.length - 1) + 56.5; y += 8) arc += `${arc ? "L" : "M"}${arcX(y).toFixed(1)},${y.toFixed(1)}`;
 
-  const running = vms.filter((v) => isPoweredOn(v.power_state)).length;
-  const caption = GROUPINGS.find((g) => g.key === by)!.caption;
-  const nodeProps = (key: string, label: string, p: Pin) => ({
-    role: "button", tabIndex: 0, "aria-label": label, "data-estate-node": key,
-    className: cn("cursor-pointer outline-hidden transition-opacity duration-200 [&:focus-visible_.estate-halo]:opacity-60 [&:hover_.estate-halo]:opacity-60", on(key) ? "opacity-100" : "opacity-[0.08]"),
-    onMouseEnter: () => setHover(key), onMouseLeave: () => setHover(null),
-    onFocus: () => setHover(key), onBlur: () => setHover(null),
-    onClick: (e: React.MouseEvent) => { e.stopPropagation(); setPin(p); },
-    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (p.kind === "v" && pin?.node.key === key) navigate(`/vms/${p.node.vm.id}`); else setPin(p); } },
+    const sizes = new Map<string, number>();
+    for (const v of all) sizes.set(groupOf(v, by), (sizes.get(groupOf(v, by)) || 0) + 1);
+    const ranked = [...sizes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
+    const kept = ranked.length > MAX_GROUPS ? ranked.slice(0, MAX_GROUPS - 1) : ranked;
+    const nameFor = (v: ManagedVM) => (kept.includes(groupOf(v, by)) ? groupOf(v, by) : "Other");
+    const names = kept.length < ranked.length ? [...kept, "Other"] : kept;
+    const gY = spread(names.length, 96, 350);
+    const gNodes = names.map((name, i) => ({ key: `g${i}`, name, x: X_GROUP, y: gY(i), count: all.filter((v) => nameFor(v) === name).length }));
+    const gBy = new Map(gNodes.map((g) => [g.name, g]));
+
+    const states = (["on", "off", "suspended"] as St[]).filter((s) => s === "on" || all.some((v) => stateOf(v) === s));
+    const sY = spread(states.length, 120, 280);
+    const sNodes = states.map((s, i) => ({ key: `s${s}`, s, x: X_STATE, y: sY(i), count: all.filter((v) => stateOf(v) === s).length }));
+    const sBy = new Map(sNodes.map((s) => [s.s, s]));
+
+    // Left of the hub the bundle is ordered by target, right of it by group then state, so neither side crosses itself more than it must.
+    const tIdx = new Map(targets.map((t, i) => [t.id, i]));
+    const left = [...all].sort((a, b) => (tIdx.get(a.target_id)! - tIdx.get(b.target_id)!) || a.vm_name.localeCompare(b.vm_name));
+    const right = [...all].sort((a, b) => names.indexOf(nameFor(a)) - names.indexOf(nameFor(b)) || states.indexOf(stateOf(a)) - states.indexOf(stateOf(b)) || a.vm_name.localeCompare(b.vm_name));
+    const byState = [...all].sort((a, b) => states.indexOf(stateOf(a)) - states.indexOf(stateOf(b)) || names.indexOf(nameFor(a)) - names.indexOf(nameFor(b)) || a.vm_name.localeCompare(b.vm_name));
+    const rank = (list: ManagedVM[], v: ManagedVM, same: (x: ManagedVM) => boolean) => { const peers = list.filter(same); return peers.indexOf(v) - (peers.length - 1) / 2; };
+
+    // One dot per VM on rings inside the hub.
+    const dot = new Map<number, { x: number; y: number }>();
+    let ring = 0, placed = 0;
+    while (n <= DOT_MAX && placed < byState.length && ring < 4) {
+      const cap = 8 + ring * 8, r = 24 + ring * 17, c = Math.min(cap, byState.length - placed);
+      for (let j = 0; j < c; j++) { const a = (j / c) * Math.PI * 2 - Math.PI / 2 + ring * 0.35; dot.set(byState[placed + j].id, { x: OX + r * Math.cos(a), y: CY + r * Math.sin(a) }); }
+      placed += c; ring++;
+    }
+
+    const strands = all.map((vm, i) => {
+      const t = tBy.get(vm.target_id)!, g = gBy.get(nameFor(vm))!, s = sBy.get(stateOf(vm))!;
+      const a = t.y + rank(left, vm, (x) => x.target_id === vm.target_id) * sp * 0.8;
+      const h1 = CY + (left.indexOf(vm) - (n - 1) / 2) * sp * 0.34;
+      const h2 = CY + (right.indexOf(vm) - (n - 1) / 2) * sp;
+      const b = g.y + rank(right, vm, (x) => nameFor(x) === g.name) * sp * 0.7;
+      const e = s.y + rank(byState, vm, (x) => stateOf(x) === s.s) * sp;
+      return {
+        key: `v${vm.id}`, vm, t, g, s, state: s.s, lw, dot: dot.get(vm.id),
+        dL: curve(t.x + 8, a, X_IN, h1),
+        dR: `${curve(X_OUT, h2, g.x, b)}${curve(g.x, b, s.x - 14, e, "L")}`,
+        delay: -((i * 0.61) % 2.6),
+      };
+    });
+    // Past DENSE VMs single strands turn to mush, so they merge into bands whose thickness is the count.
+    const u = 62 / Math.max(n, 1);
+    type Rec = (typeof strands)[number];
+    const bands: { key: string; grad: string; rib: Rib; vms: Rec[] }[] = [];
+    if (n > DENSE) {
+      let at = -n / 2;
+      for (const t of tNodes) {
+        const vs = strands.filter((x) => x.t === t); if (!vs.length) continue;
+        bands.push({ key: `l${t.key}`, grad: t.key, vms: vs, rib: { x1: t.x + 8, c1: t.y, h1: vs.length * u * 0.3, x2: X_IN, c2: CY + (at + vs.length / 2) * u * 0.36, h2: vs.length * u * 0.18 } });
+        at += vs.length;
+      }
+      at = -n / 2;
+      const sAt = new Map(sNodes.map((x) => [x.key, -x.count / 2]));
+      for (const g of gNodes) {
+        const vs = strands.filter((x) => x.g === g);
+        bands.push({ key: `h${g.key}`, grad: `${g.key}${sNodes[0].key}`, vms: vs, rib: { x1: X_OUT, c1: CY + (at + vs.length / 2) * u, h1: vs.length * u / 2, x2: g.x, c2: g.y, h2: vs.length * u * 0.35 } });
+        at += vs.length;
+        let gAt = -vs.length / 2;
+        for (const st of sNodes) {
+          const seg = vs.filter((x) => x.s === st); if (!seg.length) continue;
+          const e = sAt.get(st.key)!;
+          bands.push({ key: `o${g.key}${st.key}`, grad: `${g.key}${st.key}`, vms: seg, rib: { x1: g.x, c1: g.y + (gAt + seg.length / 2) * u * 0.7, h1: seg.length * u * 0.35, x2: st.x - 14, c2: st.y + (e + seg.length / 2) * u, h2: seg.length * u / 2 } });
+          gAt += seg.length; sAt.set(st.key, e + seg.length);
+        }
+      }
+    }
+    return { all, tNodes, gNodes, sNodes, strands, bands, dense: n > DENSE, dotR: n > 40 ? 3.6 : n > 24 ? 4.2 : 5, arc, arcTop: tY(0) - 56, arcBottom: tY(targets.length - 1) + 56, arcX };
+  }, [targets, vms, by]);
+
+  const active = focus ?? pin;
+  const lit = (s: (typeof m.strands)[number]) => !active || active === s.key || active === s.t.key || active === s.g.key || active === s.s.key;
+  const nodeLit = (key: string) => !active || active === key || m.strands.some((s) => lit(s) && (s.t.key === key || s.g.key === key || s.s.key === key));
+  const node = (key: string) => ({
+    role: "button", tabIndex: 0, "aria-expanded": pin === key, "data-flow-node": key,
+    className: cn("cursor-pointer outline-hidden transition-opacity duration-200", nodeLit(key) ? "opacity-100" : "opacity-25"),
+    onMouseEnter: () => setFocus(key), onMouseLeave: () => setFocus(null), onFocus: () => setFocus(key), onBlur: () => setFocus(null),
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); setPin((p) => (p === key ? null : key)); }, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPin((p) => (p === key ? null : key)); } },
   });
-
-  const summary = `${map.total} ${map.total === 1 ? "VM" : "VMs"} on ${targets.length} ${targets.length === 1 ? "target" : "targets"}, ${running} running`;
-  const TONE_TEXT = { success: "text-success", warning: "text-warning", destructive: "text-destructive", info: "text-info" } as const;
+  // The panel answers "which VMs are these": the hovered or pinned node's VMs, trouble first.
+  const panelKey = active && !active.startsWith("v") ? active : null;
+  const panelNode = panelKey ? [...m.tNodes, ...m.gNodes, ...m.sNodes].find((x) => x.key === panelKey) : undefined;
+  const panelVms = panelKey ? m.strands.filter(lit).sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state] || a.vm.vm_name.localeCompare(b.vm.vm_name)) : [];
+  const panelTitle = panelNode ? ("target" in panelNode ? panelNode.target.name : "name" in panelNode ? panelNode.name : STATE_LABEL[panelNode.s]) : "";
+  const onTarget = panelKey?.startsWith("t");
+  // The VM list filters by target and by origin, so those lists can hand over to it exactly.
+  const originKey = by === "origin" && panelKey?.startsWith("g") ? Object.keys(ORIGIN_LABEL).find((k) => ORIGIN_LABEL[k] === panelTitle) : undefined;
+  const panelLink = onTarget ? `/vms?target=${encodeURIComponent(panelTitle)}` : originKey ? `/vms?origin=${originKey}` : "/vms";
+  const unmanaged = targets.reduce((a, t) => a + (t.unmanaged_vms ?? 0), 0);
+  const hovered = focus?.startsWith("v") ? m.strands.find((s) => s.key === focus) : undefined;
 
   return (
-    <section data-testid="estate-map" aria-label="Estate map" className={cn("estate-stage relative text-foreground", className)} onClick={() => setPin(null)}>
-      <header className="relative z-10 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 pt-1">
-        <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
-          {(stats || []).map((st) => (
-            <Link key={st.label} to={st.link} onClick={(e) => e.stopPropagation()} className="group rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
-              <p className={cn("text-3xl font-semibold tracking-tight tabular-nums leading-none", st.tone && TONE_TEXT[st.tone])}>{st.value}</p>
-              <p className="mt-1.5 text-2xs font-semibold uppercase tracking-[0.08em] text-muted-foreground group-hover:text-foreground transition-colors">{st.label}</p>
-              {st.sub && <p className="text-2xs text-muted-foreground/80">{st.sub}</p>}
-            </Link>
-          ))}
-        </div>
-        <div className="flex items-center gap-1.5" role="group" aria-label="Group VMs by">
-          {GROUPINGS.map((g) => (
-            <button
-              key={g.key} type="button" aria-pressed={by === g.key}
-              onClick={(e) => { e.stopPropagation(); setBy(g.key); if (pinKey?.startsWith("g")) setPinKey(null); }}
-              className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
-                by === g.key ? "border-primary/50 bg-primary/15 text-foreground" : "border-border bg-background/40 text-muted-foreground hover:text-foreground")}
-            >{g.label}</button>
-          ))}
-        </div>
-      </header>
+    <section data-testid="estate-map" aria-label="Estate map" className={cn("relative text-foreground", className)} onClick={() => setPin(null)} onKeyDown={(e) => { if (e.key === "Escape") setPin(null); }}>
+      <div className="relative z-10 flex justify-end gap-1.5" role="group" aria-label="Group VMs by">
+        {GROUPINGS.map((g) => (
+          <button key={g.key} type="button" aria-pressed={by === g.key} onClick={() => setBy(g.key)}
+            className={cn("rounded-full border px-3 py-1 text-xs font-medium transition-colors", by === g.key ? "border-foreground/30 bg-muted text-foreground" : "border-border text-muted-foreground hover:text-foreground")}>{g.label}</button>
+        ))}
+      </div>
 
-      <div className="relative overflow-x-auto scrollbar-none">
-        <div ref={frame} className="relative min-w-[760px]">
-          <svg viewBox={`0 0 ${W} ${map.H}`} className="block w-full h-auto select-none" role="img" aria-label={summary}>
-            <defs>
-              <filter id={`${uid}-glow`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={map.H}><feGaussianBlur stdDeviation={6} /></filter>
-              {map.vNodes.map((v) => (
-                <linearGradient key={v.key} id={`${uid}-${v.key}`} gradientUnits="userSpaceOnUse" x1={v.t.x} y1={0} x2={v.x} y2={0}>
-                  <stop offset={0} style={{ stopColor: v.t.color }} />
-                  <stop offset={0.52} style={{ stopColor: v.g.color }} />
-                  <stop offset={1} style={{ stopColor: STATE[v.state] }} />
-                </linearGradient>
-              ))}
-            </defs>
-
-            {map.guides.map((d, i) => <path key={i} d={d} fill="none" className="stroke-foreground/10" strokeDasharray="2 6" />)}
-            {["Targets", caption, "Virtual machines"].map((c, i) => (
-              <text key={c} x={map.capX[i]} y={28} textAnchor="middle" className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.1em]">{c}</text>
+      <div className="overflow-x-auto scrollbar-none -mt-4">
+       <div className="relative min-w-[760px]">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto select-none" role="img" aria-label={`${m.all.length} VMs on ${targets.length} targets`}>
+          <defs>
+            {m.tNodes.map((t) => (
+              <linearGradient key={t.key} id={`${uid}-${t.key}`} gradientUnits="userSpaceOnUse" x1={t.x} y1={0} x2={X_IN} y2={0}>
+                <stop offset={0} style={{ stopColor: "hsl(var(--foreground))" }} stopOpacity={0.28} /><stop offset={1} style={{ stopColor: "hsl(var(--foreground))" }} stopOpacity={0.8} />
+              </linearGradient>
             ))}
+            {m.gNodes.flatMap((g) => m.sNodes.map((s) => (
+              <linearGradient key={g.key + s.key} id={`${uid}-${g.key}${s.key}`} gradientUnits="userSpaceOnUse" x1={X_OUT} y1={0} x2={X_STATE} y2={0}>
+                <stop offset={0} style={{ stopColor: "hsl(var(--foreground))" }} stopOpacity={0.8} /><stop offset={0.46} style={{ stopColor: "hsl(var(--foreground))" }} stopOpacity={0.4} /><stop offset={0.92} style={{ stopColor: STATE[s.s] }} />
+              </linearGradient>
+            )))}
+          </defs>
 
-            <g fill="none" className="estate-strands">
-              <g filter={`url(#${uid}-glow)`} className="estate-glow">
-                {map.vNodes.map((v) => (
-                  <path key={v.key} d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={9} className="transition-opacity duration-200" opacity={on(v.key) ? (v.state === "on" ? 0.5 : 0.22) : 0.03} />
-                ))}
-              </g>
-              {map.vNodes.map((v) => (
-                <g key={v.key} className="transition-opacity duration-200" opacity={on(v.key) ? 1 : 0.07}>
-                  <path d={v.d} stroke={`url(#${uid}-${v.key})`} strokeWidth={v.state === "on" ? 2.2 : 1.4} opacity={v.state === "on" ? 0.95 : 0.55} />
-                  {v.state === "on" && <path d={v.d} style={{ stroke: TOKEN.spark, animationDelay: `${v.delay.toFixed(2)}s` }} strokeWidth={2.6} strokeLinecap="round" opacity={0.9} className="estate-particle" />}
-                  {v.busy && <path d={v.d} style={{ stroke: TOKEN.spark }} strokeWidth={1.6} opacity={0.9} className="estate-busy" />}
-                </g>
-              ))}
+          {/* The dial the targets sit on */}
+          <path d={m.arc} fill="none" style={{ stroke: FAINT }} strokeWidth={1} />
+          <path d={m.arc} fill="none" style={{ stroke: FAINT }} strokeWidth={9} strokeDasharray="1 7" transform="translate(-9 0)" />
+          <text x={m.arcX(m.arcTop) - 6} y={m.arcTop - 30} textAnchor="middle" className="fill-foreground text-[26px] font-semibold tabular-nums tracking-tight">{targets.length}</text>
+          <text x={m.arcX(m.arcTop) - 6} y={m.arcTop - 13} textAnchor="middle" className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.12em]">{targets.length === 1 ? "Target" : "Targets"}</text>
+          {unmanaged > 0 && (
+            <g className="cursor-pointer" onClick={() => navigate("/targets")}>
+              <text x={m.arcX(m.arcBottom) - 6} y={m.arcBottom + 26} textAnchor="middle" className="fill-foreground text-[15px] font-semibold tabular-nums">+{unmanaged}</text>
+              <text x={m.arcX(m.arcBottom) - 6} y={m.arcBottom + 41} textAnchor="middle" className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.12em]">not yet managed</text>
             </g>
+          )}
 
-            {map.tNodes.map((t) => {
-              const bad = t.target.status === "error";
-              const c = bad ? TOKEN.bad : t.color;
-              const mark = PROVIDER_MARKS[t.target.type];
+          <g fill="none" strokeLinecap="round">
+            {m.bands.map((b) => {
+              const k = b.vms.filter(lit).length;
               return (
-                <g key={t.key} {...nodeProps(t.key, `Target ${t.target.name}, ${t.count} VMs`, { kind: "t", node: t })}>
-                  <circle cx={t.x} cy={t.y} r={26} style={{ fill: c }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
-                  <rect x={t.x - 31} y={t.y - 17} width={62} height={34} rx={17} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: c }} />
-                  <rect x={t.x - 27} y={t.y - 13} width={54} height={26} rx={13} style={{ fill: c }} />
-                  {mark
-                    ? <NodeMark mark={mark} x={t.x} y={t.y} size={18} />
-                    : <text x={t.x} y={t.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{providerInitials(t.target.type)}</text>}
-                  <text x={t.x - 40} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 24)}</text>
-                  <text x={t.x - 40} y={t.y + 13} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>
-                    {bad ? "unreachable" : `${providerLabel(t.target.type)}${t.target.deploy_supported === false ? " · inventory-only" : ""} · ${t.count} ${t.count === 1 ? "VM" : "VMs"}`}
-                  </text>
+                <g key={b.key} stroke="none">
+                  <path d={rib(b.rib)} fill={`url(#${uid}-${b.grad})`} className="transition-opacity duration-200" opacity={active ? 0.1 : 0.8} />
+                  {active && k > 0 && <path d={rib(b.rib, k / b.vms.length)} fill={`url(#${uid}-${b.grad})`} opacity={0.95} />}
                 </g>
               );
             })}
-
-            {map.gNodes.map((g) => {
-              const mark = by === "os" ? OS_MARKS[g.name] : undefined;
-              return (
-                <g key={g.key} {...nodeProps(g.key, `${g.name}, ${g.count} VMs`, { kind: "g", node: g })}>
-                  <circle cx={g.x} cy={g.y} r={28} style={{ fill: g.color }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-20 transition-opacity" />
-                  <circle cx={g.x} cy={g.y} r={19} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: g.color }} />
-                  <circle cx={g.x} cy={g.y} r={15} style={{ fill: g.color }} />
-                  {mark
-                    ? <NodeMark mark={mark} x={g.x} y={g.y} size={18} />
-                    : <text x={g.x} y={g.y + 3.5} textAnchor="middle" className="text-[10px] font-bold" style={{ fill: TOKEN.onDisc }}>{g.name.slice(0, 1).toUpperCase()}</text>}
-                  <text x={g.x} y={g.y - 26} textAnchor="middle" className="estate-label fill-foreground text-[13px] font-medium">{clip(g.name, 26)}</text>
-                  <text x={g.x} y={g.y + 33} textAnchor="middle" className="estate-label fill-muted-foreground text-[11px]">{g.count} {g.count === 1 ? "VM" : "VMs"}</text>
-                </g>
-              );
-            })}
-
-            {map.vNodes.map((v) => (
-              <g key={v.key} {...nodeProps(v.key, `${v.vm.vm_name}, ${powerLabel(v.vm.power_state)}`, { kind: "v", node: v })} onDoubleClick={() => navigate(`/vms/${v.vm.id}`)}>
-                <rect x={v.x - 10} y={v.y - 10} width={map.colW - 4} height={20} fill="transparent" />
-                <circle cx={v.x} cy={v.y} r={13} style={{ fill: STATE[v.state] }} filter={`url(#${uid}-glow)`} className="estate-halo opacity-15 transition-opacity" />
-                <circle cx={v.x} cy={v.y} r={6} strokeWidth={1.6} style={{ fill: TOKEN.node, stroke: STATE[v.state] }} />
-                <circle cx={v.x} cy={v.y} r={3.2} style={{ fill: STATE[v.state] }} />
-                <text x={v.x + 15} y={v.y + 4} className="fill-foreground text-[13px]">{clip(v.vm.vm_name, map.nameMax)}</text>
-                {v.busy && (map.colW > 300
-                  ? <text x={v.x + 15 + Math.min(v.vm.vm_name.length, map.nameMax) * 7.3 + 10} y={v.y + 4} className="fill-info text-[11px]">action running</text>
-                  : <circle cx={v.x} cy={v.y} r={10} fill="none" strokeWidth={1.4} strokeDasharray="3 3" className="stroke-info" />)}
+            {!m.dense && m.strands.map((s) => (
+              <g key={s.key} className="transition-opacity duration-200" opacity={lit(s) ? 1 : 0.06}>
+                <path d={s.dL} stroke={`url(#${uid}-${s.t.key})`} strokeWidth={s.lw} opacity={0.9} />
+                <path d={s.dR} stroke={`url(#${uid}-${s.g.key}${s.s.key})`} strokeWidth={s.lw} opacity={s.state === "on" ? 0.95 : 0.7} />
+                {s.state === "on" && <>
+                  <path d={s.dL} style={{ stroke: "hsl(var(--foreground))", animationDelay: `${s.delay.toFixed(2)}s` }} strokeWidth={s.lw + 0.8} className="estate-particle" />
+                  <path d={s.dR} style={{ stroke: "hsl(var(--foreground))", animationDelay: `${(s.delay - 1.3).toFixed(2)}s` }} strokeWidth={s.lw + 0.8} className="estate-particle" />
+                </>}
+                {busyVmIds?.has(s.vm.id) && <path d={s.dL} style={{ stroke: "hsl(var(--foreground))" }} strokeWidth={s.lw + 0.6} className="estate-busy" />}
               </g>
             ))}
+          </g>
 
-            {map.total === 0 && (
-              <text x={map.emptyX} y={map.H / 2 + 4} textAnchor="middle" className="fill-muted-foreground text-[13px]">No VMs yet — deploy one or adopt what is already there.</text>
-            )}
-          </svg>
+          {m.tNodes.map((t) => {
+            const bad = t.target.status === "error", mark = PROVIDER_MARKS[t.target.type], c = bad ? "hsl(var(--destructive))" : INK;
+            return (
+              <g key={t.key} {...node(t.key)}>
+                <text x={t.x - 82} y={t.y - 1} textAnchor="end" className="fill-foreground text-[13px] font-medium">{clip(t.target.name, 22)}</text>
+                <text x={t.x - 82} y={t.y + 14} textAnchor="end" className={cn("text-[11px]", bad ? "fill-destructive" : "fill-muted-foreground")}>{bad ? "unreachable" : `${providerLabel(t.target.type)}${t.target.deploy_supported === false ? " · inventory-only" : ""} · ${t.count} ${t.count === 1 ? "VM" : "VMs"}`}</text>
+                <rect x={t.x - 72} y={t.y - 17} width={54} height={34} rx={9} className="fill-muted stroke-border" />
+                {mark ? <Mark mark={mark} x={t.x - 45} y={t.y} size={18} /> : <text x={t.x - 45} y={t.y + 4} textAnchor="middle" className="fill-foreground text-[11px] font-bold">{t.target.type.slice(0, 2).toUpperCase()}</text>}
+                <line x1={t.x - 18} y1={t.y} x2={t.x - 8} y2={t.y} style={{ stroke: FAINT }} />
+                <circle cx={t.x} cy={t.y} r={7} strokeWidth={1.6} className="fill-background" style={{ stroke: c }} />
+                <circle cx={t.x} cy={t.y} r={3.2} style={{ fill: c }} />
+              </g>
+            );
+          })}
 
-          {pin && <PinCard pin={pin} w={W} h={map.H} onClose={() => setPin(null)} />}
+          {/* The estate count and its hub */}
+          <g className="cursor-pointer" onClick={() => navigate("/vms")}>
+            <text x={X_IN + 14} y={CY + 16} className="fill-foreground text-[48px] font-semibold tabular-nums tracking-tight">{m.all.length}</text>
+            <text x={X_IN + 17} y={CY + 36} className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.12em]">{m.all.length === 1 ? "VM" : "VMs"}</text>
+          </g>
+          <g fill="none" strokeLinecap="round">
+            <circle cx={OX} cy={CY} r={164} style={{ stroke: FAINT }} strokeWidth={1} strokeDasharray="180 120 60 155" className="estate-spin" />
+            <circle cx={OX} cy={CY} r={146} style={{ stroke: FAINT }} strokeWidth={1} strokeDasharray="0.1 9" className="estate-spin-rev" />
+            <circle cx={OX} cy={CY} r={126} style={{ stroke: "hsl(var(--foreground) / 0.3)" }} strokeWidth={10} strokeDasharray="1.4 5.2" strokeLinecap="butt" />
+            <circle cx={OX} cy={CY} r={110} style={{ stroke: "hsl(var(--foreground) / 0.45)" }} strokeWidth={2.2} strokeDasharray="0.1 8.5" className="estate-spin" />
+            <circle cx={OX} cy={CY} r={99} style={{ stroke: "hsl(var(--foreground) / 0.22)" }} strokeWidth={1.8} strokeDasharray="0.1 8.5" className="estate-spin-rev" />
+          </g>
+          <circle cx={OX} cy={CY} r={88} className="fill-background" style={{ stroke: "hsl(var(--foreground) / 0.25)" }} />
+          {m.strands.map((s) => s.dot && (
+            <g key={s.key} className={cn("cursor-pointer transition-opacity duration-200", lit(s) ? "opacity-100" : "opacity-20")} onMouseEnter={() => setFocus(s.key)} onMouseLeave={() => setFocus(null)} onClick={() => navigate(`/vms/${s.vm.id}`)}>
+              <circle cx={s.dot.x} cy={s.dot.y} r={focus === s.key ? m.dotR + 1.5 : m.dotR} style={{ fill: STATE[s.state] }} />
+              {busyVmIds?.has(s.vm.id) && <circle cx={s.dot.x} cy={s.dot.y} r={m.dotR + 3.5} fill="none" style={{ stroke: "hsl(var(--foreground) / 0.7)" }} strokeWidth={1.2} className="animate-pulse" />}
+              <circle cx={s.dot.x} cy={s.dot.y} r={8} fill="transparent" />
+            </g>
+          ))}
+          {m.all.length > DOT_MAX && (() => {
+            const R = 58, C = 2 * Math.PI * R; let off = 0;
+            return <g fill="none" transform={`rotate(-90 ${OX} ${CY})`}>{m.sNodes.map((s) => { const len = (s.count / m.all.length) * C, el = <circle key={s.key} cx={OX} cy={CY} r={R} strokeWidth={12} style={{ stroke: STATE[s.s] }} strokeDasharray={`${Math.max(len - 3, 1)} ${C}`} strokeDashoffset={-off} opacity={nodeLit(s.key) ? 1 : 0.2} />; off += len; return el; })}</g>;
+          })()}
+          <text x={OX} y={CY + 196} textAnchor="middle" className="text-[12px] fill-muted-foreground">
+            {hovered ? <><tspan className="fill-foreground font-medium">{hovered.vm.vm_name}</tspan> · {powerLabel(hovered.vm.power_state)} · {hovered.t.target.name}</> : m.all.length > DOT_MAX ? "Share of VMs by power state" : "One dot per VM · hover to trace, click to open"}
+          </text>
+
+          {m.gNodes.map((g) => {
+            const mark = by === "os" ? OS_MARKS[g.name] : undefined;
+            return (
+              <g key={g.key} {...node(g.key)}>
+                <circle cx={g.x} cy={g.y} r={23} strokeWidth={1.2} className="fill-muted stroke-border" />
+                {mark ? <Mark mark={mark} x={g.x} y={g.y} size={22} /> : <text x={g.x} y={g.y + 5} textAnchor="middle" className="fill-foreground text-[14px] font-semibold">{g.name.slice(0, 1).toUpperCase()}</text>}
+                <text x={g.x} y={g.y - 33} textAnchor="middle" className="fill-foreground text-[13px] font-medium" style={{ paintOrder: "stroke", stroke: "hsl(var(--background))", strokeWidth: 5 }}>{clip(g.name, 24)} <tspan className="fill-muted-foreground font-normal tabular-nums">{g.count}</tspan></text>
+              </g>
+            );
+          })}
+
+          {m.sNodes.map((s) => (
+            <g key={s.key} {...node(s.key)}>
+              <circle cx={s.x} cy={s.y} r={10} strokeWidth={1.8} className="fill-background" style={{ stroke: STATE[s.s] }} />
+              <circle cx={s.x} cy={s.y} r={4.8} style={{ fill: STATE[s.s] }} />
+              <text x={s.x + 26} y={s.y + 8} className={cn("tabular-nums tracking-tight font-semibold", s.s === "on" ? "text-[48px]" : "text-[30px]")} style={{ fill: s.s === "off" ? "hsl(var(--foreground))" : STATE[s.s] }}>{s.count}</text>
+              <text x={s.x + 28} y={s.y + 27} className="fill-muted-foreground text-[10px] font-semibold uppercase tracking-[0.12em]">{STATE_LABEL[s.s]}</text>
+            </g>
+          ))}
+        </svg>
+        {panelNode && (
+          <div data-testid="flow-panel" onClick={(e) => e.stopPropagation()} onMouseEnter={() => pin && setFocus(null)}
+            className={cn("absolute z-20 w-72 rounded-lg border border-border bg-popover text-popover-foreground shadow-lg", !pin || pin !== panelKey ? "pointer-events-none" : "")}
+            style={{ top: `${(CY / H) * 100}%`, left: `${(OX / W) * 100}%`, transform: "translate(-50%, -50%)" }}>
+            <div className="flex items-baseline justify-between gap-3 border-b border-border px-3 py-2">
+              <p className="truncate text-sm font-medium">{panelTitle}</p>
+              <p className="shrink-0 text-2xs tabular-nums text-muted-foreground">{panelVms.length} {panelVms.length === 1 ? "VM" : "VMs"}</p>
+            </div>
+            <ul className="py-1">
+              {panelVms.slice(0, PANEL_ROWS).map((v) => (
+                <li key={v.key}>
+                  <Link to={`/vms/${v.vm.id}`} title={`Open ${v.vm.vm_name}`} className="group/row flex items-center gap-2 px-3 py-1 text-xs hover:bg-muted">
+                    <i className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: STATE[v.state] }} />
+                    <span className="min-w-0 flex-1 truncate">{v.vm.vm_name}</span>
+                    <span className="shrink-0 text-2xs text-muted-foreground">{onTarget ? osFamilyLabel(v.vm.os_type, v.vm.platform) : clip(v.t.target.name, 14)}</span>
+                    <span className="grid h-5 w-5 shrink-0 place-items-center rounded border border-border text-muted-foreground group-hover/row:border-foreground/40 group-hover/row:bg-background group-hover/row:text-foreground"><ArrowUpRight className="h-3 w-3" /></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {panelVms.length > PANEL_ROWS
+              ? <Link to={panelLink} className="block border-t border-border px-3 py-2 text-xs font-medium hover:bg-muted">View all {panelVms.length}</Link>
+              : !pin && <p className="border-t border-border px-3 py-1.5 text-2xs text-muted-foreground">Click to keep this open</p>}
+          </div>
+        )}
+       </div>
+      </div>
+
+      {(stats || []).length > 0 && (
+        <div className="relative z-10 mx-auto -mt-2 grid max-w-5xl grid-cols-2 gap-3 pb-1 lg:grid-cols-4">
+          {(stats || []).map((st) => {
+            const total = (st.parts || []).reduce((a, p) => a + p.n, 0);
+            return (
+              <Link key={st.label} to={st.link} className="group rounded-lg border border-border bg-card/50 px-4 py-3 backdrop-blur-sm transition-colors hover:border-foreground/30">
+                <p className="text-2xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">{st.label}</p>
+                <div className="mt-1.5 flex items-end justify-between gap-3">
+                  <p className="text-[26px] font-semibold tabular-nums leading-none tracking-tight">{st.value}</p>
+                  {st.spark && <Spark values={st.spark} />}
+                </div>
+                {total > 0 && <div className="mt-2.5 flex h-1 gap-0.5 overflow-hidden rounded-full">{st.parts!.filter((p) => p.n > 0).map((p, i) => <i key={i} className={cn("h-full rounded-full", PART[p.tone])} style={{ width: `${(p.n / total) * 100}%` }} />)}</div>}
+                {st.sub && <p className="mt-2 text-2xs text-muted-foreground">{st.sub}</p>}
+              </Link>
+            );
+          })}
         </div>
-      </div>
-
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 pb-1 text-xs text-muted-foreground">
-        <span>
-          {map.hidden > 0
-            ? <>Showing {map.vNodes.length} of {map.total} VMs · <Link to="/vms" className="text-foreground hover:text-primary transition-colors" onClick={(e) => e.stopPropagation()}>View all →</Link></>
-            : "Hover to trace a path · click for details"}
-        </span>
-        <span className="flex items-center gap-4">
-          <Legend state="on" label="Running" /><Legend state="off" label="Stopped" /><Legend state="suspended" label="Suspended" />
-        </span>
-      </div>
+      )}
     </section>
   );
 }
 
-function Legend({ state, label }: { state: keyof typeof STATE_DOT; label: string }) {
-  return <span className="inline-flex items-center gap-1.5"><i className={cn("h-2 w-2 rounded-full", STATE_DOT[state])} />{label}</span>;
-}
-
-function PinCard({ pin, w, h, onClose }: { pin: Pin; w: number; h: number; onClose: () => void }) {
-  const { x, y } = pin.node;
-  // Below the node (above it in the lower half), so the lit path to it stays in view.
-  const above = y > h * 0.55;
-  let title = "", sub = "", rows: [string, React.ReactNode][] = [], actions: React.ReactNode = null;
-  if (pin.kind === "t") {
-    const t = pin.node.target;
-    title = t.name; sub = `${providerLabel(t.type)} · ${t.hostname}`;
-    rows = [
-      ["Status", <Badge key="s" variant={t.status === "connected" ? "success" : t.status === "error" ? "destructive" : "secondary"} dot>{t.status}</Badge>],
-      ["VMs", pin.node.count], ["Running", pin.node.running],
-    ];
-    if ((t.unmanaged_vms ?? 0) > 0) rows.push(["Not yet managed", t.unmanaged_vms]);
-    actions = <>
-      <Link to="/targets"><Button size="sm">Open targets</Button></Link>
-      {t.deploy_supported !== false && t.status !== "error" && <Link to="/deploy"><Button size="sm" variant="outline">Deploy VM</Button></Link>}
-      {(t.unmanaged_vms ?? 0) > 0 && <Link to={`/targets/${t.id}/discover`}><Button size="sm" variant="outline">Discover</Button></Link>}
-    </>;
-  } else if (pin.kind === "g") {
-    title = pin.node.name; sub = "Group";
-    rows = [["VMs", pin.node.count], ["Targets", pin.node.targets]];
-    actions = <Link to="/vms"><Button size="sm">Open VM list</Button></Link>;
-  } else {
-    const vm = pin.node.vm;
-    title = vm.vm_name; sub = vm.target_name || pin.node.t.target.name;
-    rows = [
-      ["State", <Badge key="s" variant={powerVariant(vm.power_state)} dot>{powerLabel(vm.power_state)}</Badge>],
-      ["OS", osFamilyLabel(vm.os_type, vm.platform)], ["Address", <span key="a" className="font-mono">{vmAddress(vm) || "—"}</span>], ["Size", `${vm.cpu} vCPU · ${Math.round(vm.memory_mb / 1024)} GB`],
-    ];
-    if (pin.node.busy) rows.push(["Action", <Badge key="b" variant="info" dot pulse>running</Badge>]);
-    actions = <Link to={`/vms/${vm.id}`}><Button size="sm">Open VM</Button></Link>;
-  }
+function Spark({ values }: { values: number[] }) {
+  const max = Math.max(...values, 1);
   return (
-    <div
-      data-testid="estate-card" role="dialog" aria-label={title}
-      onClick={(e) => e.stopPropagation()}
-      className="absolute z-20 w-64 rounded-lg border border-border bg-popover/90 p-3 text-13 text-popover-foreground shadow-lg backdrop-blur-md"
-      style={{ left: `${Math.min(Math.max((x / w) * 100, 100 * 140 / w), 100 - 100 * 140 / w)}%`, top: `${(y / h) * 100}%`, transform: `translate(-50%, ${above ? "calc(-100% - 26px)" : "26px"})` }}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0"><p className="truncate font-semibold leading-5">{title}</p><p className="truncate text-xs text-muted-foreground">{sub}</p></div>
-        <button type="button" onClick={onClose} aria-label="Close" className="-mr-1 -mt-0.5 rounded p-1 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"><X className="h-3.5 w-3.5" /></button>
-      </div>
-      <dl className="my-2.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs">
-        {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="truncate text-right">{v}</dd></div>)}
-      </dl>
-      <div className="flex flex-wrap gap-1.5">{actions}</div>
-    </div>
+    <span className="flex h-7 items-end gap-[3px]" aria-hidden="true">
+      {values.map((v, i) => <i key={i} className={cn("w-[5px] rounded-sm", v ? "bg-foreground/70" : "bg-foreground/15")} style={{ height: v ? `${Math.max(22, (v / max) * 100)}%` : 3 }} />)}
+    </span>
   );
 }

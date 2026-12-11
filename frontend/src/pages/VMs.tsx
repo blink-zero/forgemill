@@ -44,9 +44,10 @@ export default function VMs() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [targetFilter, setTargetFilter] = useState<string>("all");
   // Origin filter is URL-bound (?origin=adopted) so Discover can land here after an adopt.
   const [searchParams, setSearchParams] = useSearchParams();
+  // The estate map hands over with ?target=<name>; from there the filter is the user's.
+  const [targetFilter, setTargetFilter] = useState<string>(() => searchParams.get("target") || "all");
   const originFilter = ["deployed", "adopted", "registered"].includes(searchParams.get("origin") || "") ? (searchParams.get("origin") as string) : "all";
   const setOriginFilter = (v: string) => { const next = new URLSearchParams(searchParams); if (v === "all") next.delete("origin"); else next.set("origin", v); setSearchParams(next, { replace: true }); };
   // Targets for the Discover entry point (one target → straight there).
