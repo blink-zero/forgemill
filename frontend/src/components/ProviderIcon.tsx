@@ -3,8 +3,8 @@
  *
  * The marks are the vendors' own: the Proxmox "X" mark and the VMware
  * wordmark, path data from Simple Icons (CC0, https://simpleicons.org),
- * rendered unaltered in a single colour on the vendor's brand colour so the
- * tiles read the same way in both themes. All tiles share one wide (2.5:1)
+ * rendered unaltered in the foreground colour on a neutral tile, so colour
+ * on a page is left to status. All tiles share one wide (2.5:1)
  * shape so they line up in lists: VMware's mark is a wordmark that would be
  * illegible in a square at row sizes, and the Proxmox mark sits centred in
  * the same tile. Both VMware products share the mark; the product name is
@@ -23,9 +23,9 @@ interface ProviderIconProps {
 }
 
 
-// Brand colours (Simple Icons): VMware #607078, Proxmox #E57000.
-const VMWARE_BG = "#607078";
-const PROXMOX_BG = "#E57000";
+// Neutral tile: colour on a page belongs to status, not to the vendor.
+const TILE = { fill: "hsl(var(--muted))", stroke: "hsl(var(--border))" } as const;
+const INK = { fill: "hsl(var(--foreground) / 0.85)" } as const;
 
 // Every provider tile is this wide relative to its height, so icons line up
 // in lists whatever the vendor.
@@ -40,9 +40,9 @@ function VMwareIcon({ size = 20, className, label }: { size?: number; className?
   return (
     <svg width={width} height={size} viewBox={`0 0 ${width} ${size}`} className={className} role="img" aria-label={label}>
       <title>{label}</title>
-      <rect x="0" y="0" width={width} height={size} rx={radius} fill={VMWARE_BG} />
+      <rect x={0.5} y={0.5} width={width - 1} height={size - 1} rx={radius} style={TILE} />
       <svg x={pad} y="0" width={width - pad * 2} height={size} viewBox="0 9.9 24 4.3" preserveAspectRatio="xMidYMid meet">
-        <path d={VMWARE_PATH} fill="#fff" />
+        <path d={VMWARE_PATH} style={INK} />
       </svg>
     </svg>
   );
@@ -58,9 +58,9 @@ function ProxmoxIcon({ size = 20, className }: { size?: number; className?: stri
   return (
     <svg width={width} height={size} viewBox={`0 0 ${width} ${size}`} className={className} role="img" aria-label="Proxmox VE">
       <title>Proxmox VE</title>
-      <rect x="0" y="0" width={width} height={size} rx={radius} fill={PROXMOX_BG} />
+      <rect x={0.5} y={0.5} width={width - 1} height={size - 1} rx={radius} style={TILE} />
       <svg x={(width - mark) / 2} y={pad} width={mark} height={mark} viewBox="0 0 24 24">
-        <path d={PROXMOX_PATH} fill="#fff" />
+        <path d={PROXMOX_PATH} style={INK} />
       </svg>
     </svg>
   );
