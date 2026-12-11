@@ -9,7 +9,9 @@ import { useToast } from "@/components/ui/toast";
 import type { ManagedVM, VMSnapshot, ResourceItem, VMNIC, VMDisk, Target } from "@/types";
 import { Select } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { OSIcon } from "@/components/OSIcon";
+import { osFamilyLabel } from "@/components/OSBadge";
+import { StatusDot } from "@/components/ui/status-dot";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +25,7 @@ import { Play, Square, RotateCcw, Pause, Trash2, Camera, Undo2, ExternalLink, Cp
 import ProviderIcon from "@/components/ProviderIcon";
 import { getErrorMessage, copyText } from "@/lib/utils";
 import { InventoryOnlyBadge, isInventoryOnly } from "@/components/InventoryOnlyBadge";
-import { powerVariant, powerLabel } from "@/lib/status";
+import { powerLabel, powerTone } from "@/lib/status";
 
 import { NetworkAdaptersCard } from "./NetworkAdaptersCard";
 import { DisksCard } from "./DisksCard";
@@ -445,10 +447,11 @@ export default function VMDetail() {
           <span>/</span>
           <span className="font-medium text-foreground">{vm.vm_name}</span>
         </nav>
+        <OSIcon family={osFamilyLabel(vm.os_type, vm.platform)} size={30} />
         <h1 className="text-xl font-semibold tracking-tight">{vm.vm_name}</h1>
-        <Badge variant={powerVariant(vm.power_state)} dot pulse={vm.power_state === "poweredOn" || vm.power_state === "running"}>
+        <StatusDot tone={powerTone(vm.power_state)}>
           {powerLabel(vm.power_state)}
-        </Badge>
+        </StatusDot>
         {/* flex-1 with a zero basis: this label absorbs the slack and truncates
             instead of pushing the action buttons onto a second line. */}
         <span className="hidden md:flex flex-1 basis-0 min-w-0 items-center gap-1.5 text-13 text-muted-foreground">

@@ -16,6 +16,13 @@ export const powerVariant = (state: string) => {
   return "secondary" as const;
 };
 
+/** Hypervisor power state → StatusDot tone. Anything neither on nor off (suspended, paused) is a warning. */
+export const powerTone = (state: string) => {
+  if (state === "poweredOn" || state === "running") return "success" as const;
+  if (state === "poweredOff" || state === "stopped") return "muted" as const;
+  return "warning" as const;
+};
+
 /** Hypervisor power state → human label. Unknown states pass through unchanged. */
 export const powerLabel = (state: string) => {
   if (state === "poweredOn" || state === "running") return "Running";
