@@ -11,7 +11,8 @@ import ProviderIcon, { providerLabel } from "@/components/ProviderIcon";
 import { InventoryOnlyBadge, EvaluationBadge, evaluationDaysLeft } from "@/components/InventoryOnlyBadge";
 import { SkeletonCard, Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
-import { deploymentStatusVariant, executionStatusVariant } from "@/lib/status";
+import { runTone } from "@/lib/status";
+import { StatusDot } from "@/components/ui/status-dot";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useNowTick } from "@/hooks/useNowTick";
 import { timeAgo, getErrorMessage } from "@/lib/utils";
@@ -332,8 +333,6 @@ export default function Dashboard() {
             ) : (
               <ul className="divide-y divide-border -mx-4">
                 {activity.map((item) => {
-                  const live = item.status === "running" || item.status === "pending";
-                  const variant = item.type === "deploy" ? deploymentStatusVariant(item.status) : executionStatusVariant(item.status);
                   return (
                     <li key={item.id}>
                       <Link to={item.link} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors">
@@ -345,7 +344,7 @@ export default function Dashboard() {
                           <p className="text-xs text-muted-foreground leading-4 truncate">{item.type === "deploy" ? "Deployment" : "Action"} · {item.subtitle}</p>
                         </div>
                         <span className="text-xs text-muted-foreground tabular-nums shrink-0 hidden sm:inline" title={new Date(item.date).toLocaleString()}>{timeAgo(item.date)}</span>
-                        <Badge variant={variant} dot pulse={live} className="shrink-0">{item.status}</Badge>
+                        <StatusDot tone={runTone(item.status)} className="shrink-0">{item.status}</StatusDot>
                       </Link>
                     </li>
                   );

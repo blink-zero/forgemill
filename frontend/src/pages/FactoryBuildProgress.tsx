@@ -6,11 +6,11 @@ import { useBuildWebSocket } from "@/hooks/useBuildWebSocket";
 import type { TemplateBuild, BuildWSMessage } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Square, Loader2, ShieldCheck } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/utils";
-import { buildStatusClasses } from "@/lib/status";
+import { runTone } from "@/lib/status";
+import { StatusDot } from "@/components/ui/status-dot";
 
 const phaseLabels: Record<string, string> = {
   "Preparing build environment": "Setup",
@@ -231,12 +231,7 @@ export default function FactoryBuildProgress() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold">{build.template_name}</h1>
-              <Badge
-                variant="secondary"
-                className={buildStatusClasses[build.status] || ""}
-              >
-                {build.status}
-              </Badge>
+              <StatusDot tone={runTone(build.status)}>{build.status}</StatusDot>
             </div>
             <p className="text-muted-foreground">
               {build.os_definition_id} &middot; {build.target_name} &middot;

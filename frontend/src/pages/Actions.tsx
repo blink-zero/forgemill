@@ -45,13 +45,8 @@ const categoryLabels: Record<string, string> = {
   custom: "Custom",
 };
 
-const categoryColors: Record<string, string> = {
-  packages: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300",
-  scripts: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
-  security: "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300",
-  monitoring: "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300",
-  custom: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
-};
+// One neutral chip for every category: colour is left to status.
+const categoryChip = "border border-border bg-muted text-muted-foreground";
 
 function actionToExportEntry(action: Action): ActionExportEntry {
   return {
@@ -964,7 +959,7 @@ export default function ActionsPage() {
                     )}
                   </td>
                   <td className="px-4 py-2.5 hidden sm:table-cell">
-                    <span className={`text-xs px-1.5 py-0.5 rounded ${categoryColors[action.category] || categoryColors.custom}`}>
+                    <span className={`text-xs px-1.5 py-0.5 rounded ${categoryChip}`}>
                       {action.category}
                     </span>
                   </td>
@@ -1046,7 +1041,7 @@ export default function ActionsPage() {
                           {action.parameters && action.parameters.length > 0 && (
                             <Badge variant="outline" className="text-xs"><Settings2 className="h-2.5 w-2.5 mr-0.5" />{action.parameters.length}</Badge>
                           )}
-                          <span className={`text-xs px-1.5 py-0.5 rounded ${categoryColors[action.category] || categoryColors.custom}`}>
+                          <span className={`text-xs px-1.5 py-0.5 rounded ${categoryChip}`}>
                             {action.category}
                           </span>
                         </div>

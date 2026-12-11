@@ -4,6 +4,7 @@ const TONE = {
   success: "text-success",
   warning: "text-warning",
   destructive: "text-destructive",
+  info: "text-info",
   muted: "text-muted-foreground",
 } as const;
 
