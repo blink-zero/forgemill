@@ -76,10 +76,10 @@ export function Header() {
         <div className="flex justify-center">
           <button
             onClick={() => document.dispatchEvent(new CustomEvent("openCommandPalette"))}
-            className="hidden sm:flex items-center gap-2 w-full h-8 px-3 text-13 text-muted-foreground bg-card hover:bg-muted rounded-md border border-border hover:border-input shadow-xs transition-colors"
+            className="hidden sm:flex items-center gap-2 w-full h-9 px-3 text-13 text-muted-foreground bg-card hover:bg-muted rounded-md border border-border hover:border-input shadow-xs transition-colors"
             aria-label="Open search"
           >
-            <Search className="h-3.5 w-3.5 shrink-0" />
+            <Search className="h-4 w-4 shrink-0" />
             <span className="flex-1 text-left">Search…</span>
             <kbd className="pointer-events-none inline-flex h-5 select-none items-center gap-0.5 rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
               {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}K
@@ -93,11 +93,11 @@ export function Header() {
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8"
+            className="h-10 w-10"
             onClick={toggleTheme}
             aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
           >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {dark ? <Sun className="h-6 w-6" strokeWidth={1.6} /> : <Moon className="h-6 w-6" strokeWidth={1.6} />}
           </Button>
         </div>
       </header>

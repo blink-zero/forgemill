@@ -60,7 +60,7 @@ export function Breadcrumbs({ className }: { className?: string }) {
         className="flex items-center hover:text-foreground transition-colors shrink-0"
         aria-label="Home"
       >
-        <Home className="h-3.5 w-3.5" />
+        <Home className="h-5 w-5" strokeWidth={1.6} />
       </Link>
       {crumbs.map((c, i) => (
         <div key={i} className="flex items-center min-w-0">
