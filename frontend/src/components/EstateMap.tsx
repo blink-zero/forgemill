@@ -67,7 +67,8 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
     const n = all.length;
     const sp = Math.min(4.2, (n > 16 ? 88 : 54) / Math.max(n, 1)), lw = Math.max(0.9, Math.min(2.6, sp * 0.55));
 
-    const tY = spread(targets.length, 78, 330), tHalf = Math.max(Math.abs(tY(0) - CY), 1);
+    // Past five targets the column keeps a readable gap and the canvas grows instead.
+    const tY = spread(targets.length, 78, Math.max(330, (targets.length - 1) * 58)), tHalf = Math.max(Math.abs(tY(0) - CY), 1);
     const arcX = (y: number) => 268 + 40 * (1 - Math.pow((y - CY) / (tHalf + 56), 2));
     const tNodes = targets.map((target, i) => ({ key: `t${target.id}`, target, x: arcX(tY(i)), y: tY(i), count: all.filter((v) => v.target_id === target.id).length }));
     const tBy = new Map(tNodes.map((t) => [t.target.id, t]));
@@ -167,6 +168,8 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
   const originKey = by === "origin" && panelKey?.startsWith("g") ? Object.keys(ORIGIN_LABEL).find((k) => ORIGIN_LABEL[k] === panelTitle) : undefined;
   const panelLink = onTarget ? `/vms?target=${encodeURIComponent(panelTitle)}` : originKey ? `/vms?origin=${originKey}` : "/vms";
   const unmanaged = targets.reduce((a, t) => a + (t.unmanaged_vms ?? 0), 0);
+  // The targets column, with its heading and footer, can be taller than the canvas.
+  const y0 = Math.min(0, m.arcTop - 58), vh = Math.max(H, m.arcBottom + (unmanaged > 0 ? 74 : 12)) - y0;
   const hovered = focus?.startsWith("v") ? m.strands.find((s) => s.key === focus) : undefined;
 
   return (
@@ -180,7 +183,7 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
 
       <div className="overflow-x-auto scrollbar-none -mt-4">
        <div className="relative min-w-[760px]">
-        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full h-auto select-none" role="img" aria-label={`${m.all.length} VMs on ${targets.length} targets`}>
+        <svg viewBox={`0 ${y0} ${W} ${vh}`} className="block w-full h-auto select-none" role="img" aria-label={`${m.all.length} VMs on ${targets.length} targets`}>
           <defs>
             {m.tNodes.map((t) => (
               <linearGradient key={t.key} id={`${uid}-${t.key}`} gradientUnits="userSpaceOnUse" x1={t.x} y1={0} x2={X_IN} y2={0}>
@@ -295,7 +298,7 @@ export default function EstateMap({ targets, vms, busyVmIds, stats, className }:
         {panelNode && (
           <div data-testid="flow-panel" onClick={(e) => e.stopPropagation()} onMouseEnter={() => pin && setFocus(null)}
             className={cn("absolute z-20 w-72 rounded-lg border border-border bg-popover text-popover-foreground shadow-lg", !pin || pin !== panelKey ? "pointer-events-none" : "")}
-            style={{ top: `${(CY / H) * 100}%`, left: `${(OX / W) * 100}%`, transform: "translate(-50%, -50%)" }}>
+            style={{ top: `${((CY - y0) / vh) * 100}%`, left: `${(OX / W) * 100}%`, transform: "translate(-50%, -50%)" }}>
             <div className="flex items-baseline justify-between gap-3 border-b border-border px-3 py-2">
               <p className="truncate text-sm font-medium">{panelTitle}</p>
               <p className="shrink-0 text-2xs tabular-nums text-muted-foreground">{panelVms.length} {panelVms.length === 1 ? "VM" : "VMs"}</p>
