@@ -13,7 +13,9 @@ import { CheckCircle, Cpu, HardDrive, Search, Monitor, RefreshCw, Clock, AlertTr
 import { Pagination } from "@/components/ui/pagination";
 import ProviderIcon from "@/components/ProviderIcon";
 import { getErrorMessage, timeAgo } from "@/lib/utils";
-import { OSBadge } from "@/components/OSBadge";
+import { templateOSFamily } from "@/components/OSBadge";
+import { OSIcon } from "@/components/OSIcon";
+import { StatRow } from "@/components/ui/stat-row";
 import { SkeletonTemplateCard, Skeleton } from "@/components/ui/skeleton";
 import { ViewToggle } from "@/components/ui/view-toggle";
 import { usePreference } from "@/context/PreferencesContext";
@@ -332,6 +334,15 @@ export default function Templates() {
         }
       />
 
+      {templates.length > 0 && (
+        <StatRow stats={[
+          { label: "Templates", value: templates.length },
+          { label: "Built by Forgemill", value: templates.filter((t) => t.managed_by_forgemill).length, tone: "success", sub: "rebuilt and versioned" },
+          { label: "Operating systems", value: new Set(templates.map(templateOSFamily)).size },
+          { label: "Targets", value: new Set(templates.map((t) => t.target_id)).size },
+        ]} />
+      )}
+
       {/* Filter-state row: clear-search chip + most-recent-sync readout */}
       {templates.length > 0 && (search || templates.some((t) => t.last_synced_at || t.built_at)) && (
         <div className="flex flex-wrap items-center gap-3">
@@ -423,13 +434,13 @@ export default function Templates() {
                   >
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-2 flex-wrap">
-                        {targetObj && <ProviderIcon type={targetObj.type} size={18} />}
+                        <OSIcon family={templateOSFamily(t)} size={22} />
                         <span className="font-medium">{t.name}</span>
-                        <OSBadge osType={t.os_type} platform={t.platform} size="xs" />
+                        <span className="text-xs text-muted-foreground">{t.os_name || templateOSFamily(t)}</span>
                         {t.managed_by_forgemill && t.version ? <span className="text-xs text-muted-foreground">v{t.version}</span> : null}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-muted-foreground hidden sm:table-cell">{t.target_name}</td>
+                    <td className="px-4 py-2.5 text-muted-foreground hidden sm:table-cell"><span className="inline-flex items-center gap-1.5">{targetObj && <ProviderIcon type={targetObj.type} size={14} className="shrink-0" />}{t.target_name}</span></td>
                     <td className="px-4 py-2.5 text-muted-foreground hidden md:table-cell">
                       {t.cpu || "?"}C · {t.memory_mb ? (t.memory_mb >= 1024 ? `${(t.memory_mb / 1024).toFixed(0)}G` : `${t.memory_mb}M`) : "?"} · {t.disk_gb || "?"}G
                     </td>
@@ -586,11 +597,10 @@ export default function Templates() {
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3 min-w-0">
-                    {targetObj && <ProviderIcon type={targetObj.type} size={24} className="mt-0.5" />}
+                    <OSIcon family={templateOSFamily(t)} size={40} />
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="font-medium truncate">{t.name}</h3>
-                        <OSBadge osType={t.os_type} platform={t.platform} size="xs" />
                         {t.managed_by_forgemill && t.version && (
                           <Badge variant="outline" className="text-xs shrink-0">v{t.version}</Badge>
                         )}
@@ -603,7 +613,10 @@ export default function Templates() {
                           <Badge variant="warning" className="text-xs shrink-0">superseded</Badge>
                         )}
                       </div>
-                      <p className="text-sm text-muted-foreground truncate">
+                      <p className="text-sm text-muted-foreground truncate flex items-center gap-1.5 mt-0.5">
+                        <span className="text-foreground/80">{t.os_name || templateOSFamily(t)}</span>
+                        <span>·</span>
+                        {targetObj && <ProviderIcon type={targetObj.type} size={16} className="shrink-0" />}
                         {t.target_name}
                         {t.managed_by_forgemill && (
                           <span className="inline-flex items-center gap-0.5 ml-2 text-success"><ShieldCheck className="h-3 w-3" /> Built by Forgemill</span>

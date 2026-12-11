@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InfoTip } from "@/components/ui/tooltip";
 import { ChevronRight, ChevronLeft, ChevronDown, ChevronUp, Rocket, Settings2, Box, Loader2, Hammer, RotateCcw, Search, AlertTriangle, AlertCircle, Plus, X } from "lucide-react";
+import { OSIcon } from "@/components/OSIcon";
+import { templateOSFamily } from "@/components/OSBadge";
 import ProviderIcon from "@/components/ProviderIcon";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
@@ -314,13 +316,16 @@ export default function Deploy() {
                 onClick={() => { if (!isInventoryOnly(targetsById[tpl.target_id])) selectTemplate(tpl); }}
                 title={isInventoryOnly(targetsById[tpl.target_id]) ? targetsById[tpl.target_id]?.capability_note : undefined}
               >
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-base">{tpl.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                    {tpl.target_type && <ProviderIcon type={tpl.target_type} size={14} className="shrink-0" />}
-                    {tpl.target_name}
-                    {targetsById[tpl.target_id] && <InventoryOnlyBadge target={targetsById[tpl.target_id]} />}
-                  </p>
+                <CardHeader className="pb-2 flex-row items-start gap-3 space-y-0">
+                  <OSIcon family={templateOSFamily(tpl)} size={36} />
+                  <div className="min-w-0">
+                    <CardTitle className="text-base truncate">{tpl.name}</CardTitle>
+                    <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                      {tpl.target_type && <ProviderIcon type={tpl.target_type} size={14} className="shrink-0" />}
+                      {tpl.target_name}
+                      {targetsById[tpl.target_id] && <InventoryOnlyBadge target={targetsById[tpl.target_id]} />}
+                    </p>
+                  </div>
                 </CardHeader>
                 <CardContent>
                   <div className="flex gap-3 text-xs text-muted-foreground">
