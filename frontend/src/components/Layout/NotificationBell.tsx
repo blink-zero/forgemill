@@ -133,13 +133,13 @@ export function NotificationBell() {
       <button
         ref={buttonRef}
         onClick={() => setOpen((v) => !v)}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative inline-flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`}
         aria-expanded={open}
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-6 w-6" strokeWidth={1.6} />
         {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 inline-flex min-w-[17px] h-[17px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground leading-none">
+          <span className="absolute top-0 right-0 inline-flex min-w-[17px] h-[17px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground leading-none">
             {unread > 99 ? "99+" : unread}
           </span>
         )}
