@@ -237,10 +237,15 @@ export default function Dashboard() {
   ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 8);
 
   const isEmpty = stats.total_targets === 0;
-  const estateStats: EstateStat[] = [
-    { label: "VMs", value: stats.total_vms, link: "/vms", sub: stats.vms_stopped > 0 ? `${stats.vms_stopped} stopped` : undefined },
-    { label: "Running", value: stats.vms_running, link: "/vms", tone: "success" },
-    ...tiles.filter((t) => t.label !== "VMs").map((t) => ({ label: t.label, value: t.value, link: t.link, sub: t.sub })),
+
+  // Concept: deployments per day over the last two weeks, from the recent list the dashboard already has.
+  const DAY = 86_400_000, today = new Date().setHours(0, 0, 0, 0);
+  const spark = Array.from({ length: 14 }, (_, i) => (data.deployment_times || []).filter((t) => Math.round((today - new Date(t).setHours(0, 0, 0, 0)) / DAY) === 13 - i).length);
+  const flowStats: EstateStat[] = [
+    { label: "Deployments", value: stats.total_deployments, link: "/history", sub: tiles[1].sub, spark },
+    { label: "Targets", value: stats.total_targets, link: "/targets", sub: tiles[2].sub, parts: [{ n: stats.targets_connected - inventoryOnlyCount, tone: "success" }, { n: inventoryOnlyCount, tone: "muted" }, { n: stats.targets_error, tone: "destructive" }] },
+    { label: "Templates", value: stats.total_templates, link: "/templates", sub: tiles[3].sub, parts: [{ n: stats.managed_templates, tone: "primary" }, { n: stats.total_templates - stats.managed_templates, tone: "muted" }] },
+    { label: "Actions", value: stats.active_actions, link: "/actions", sub: tiles[4].sub, parts: [{ n: stats.active_actions, tone: "primary" }, { n: stats.draft_actions, tone: "warning" }] },
   ];
 
   return (
@@ -257,7 +262,7 @@ export default function Dashboard() {
       />
 
       {/* With an estate to show, the map is the hero and carries the headline numbers itself. */}
-      {!isEmpty && <EstateMap targets={targets} vms={vmList} busyVmIds={busyVmIds} stats={estateStats} />}
+      {!isEmpty && <EstateMap targets={targets} vms={vmList} busyVmIds={busyVmIds} stats={flowStats} />}
 
       {/* Instrument tiles (before there is an estate): one number each, one line of what it is made of. */}
       {isEmpty && <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">

@@ -744,6 +744,28 @@ func (db *DB) GetRecentDeployments(limit int) ([]models.Deployment, error) {
 	return deployments, rows.Err()
 }
 
+// DeploymentTimesSince returns when each deployment of the last `days` days was
+// created, oldest first. The dashboard buckets them per day in the viewer's time zone.
+func (db *DB) DeploymentTimesSince(days int) ([]time.Time, error) {
+	rows, err := db.conn.Query(
+		`SELECT created_at FROM deployments WHERE created_at >= DATETIME('now', ?) ORDER BY created_at`,
+		fmt.Sprintf("-%d days", days),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	times := []time.Time{}
+	for rows.Next() {
+		var t time.Time
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		times = append(times, t)
+	}
+	return times, rows.Err()
+}
+
 // ClearDeploymentHistory deletes all completed/failed deployment records and their logs.
 // Active deployments (status = 'running' or 'pending') are kept.
 func (db *DB) ClearDeploymentHistory() (int64, error) {
