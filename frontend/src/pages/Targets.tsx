@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Plus, Trash2, RefreshCw, Wifi, X, ShieldCheck, Info, AlertTriangle, Box, Monitor, Rocket, Wrench, Terminal, Pencil, Loader2, MoreHorizontal, Import } from "lucide-react";
 import { Select } from "@/components/ui/select";
 import ProviderIcon, { providerLabel } from "@/components/ProviderIcon";
+import { StatusDot, type StatusTone } from "@/components/ui/status-dot";
+import { StatRow } from "@/components/ui/stat-row";
 import { InventoryOnlyBadge, isInventoryOnly, EvaluationBadge } from "@/components/InventoryOnlyBadge";
 import { getErrorMessage, timeAgo } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -32,6 +34,10 @@ interface TargetFormProps {
   submitLabel: string;
   title: string;
   isEdit?: boolean;
+}
+
+function statusTone(status: string): StatusTone {
+  return status === "connected" ? "success" : status === "error" ? "destructive" : "muted";
 }
 
 function TargetForm({ form, setForm, onSubmit, onCancel, submitLabel, title, isEdit }: TargetFormProps) {
@@ -342,6 +348,15 @@ export default function Targets() {
         }
       />
 
+      {targetsSorted.length > 0 && (
+        <StatRow stats={[
+          { label: "Targets", value: targetsSorted.length },
+          { label: "Connected", value: targetsSorted.filter((t) => t.status === "connected").length, tone: "success" },
+          { label: "Inventory-only", value: targetsSorted.filter((t) => isInventoryOnly(t)).length, sub: "read and adopt, no deploys" },
+          { label: "Unmanaged VMs", value: targetsSorted.reduce((n, t) => n + (t.unmanaged_vms ?? 0), 0), sub: "ready to discover", tone: "warning" },
+        ]} />
+      )}
+
       {showForm && (
         <TargetForm
           form={form}
@@ -412,9 +427,7 @@ export default function Targets() {
                       <td className="px-4 py-2.5 text-muted-foreground font-mono text-xs hidden sm:table-cell">{t.hostname}:{t.port}</td>
                       <td className="px-4 py-2.5 text-muted-foreground hidden md:table-cell">{providerLabel(t.type)}</td>
                       <td className="px-4 py-2.5">
-                        <Badge variant={t.status === "connected" ? "success" : t.status === "error" ? "destructive" : "secondary"}>
-                          {t.status}
-                        </Badge>
+                        <StatusDot tone={statusTone(t.status)}>{t.status}</StatusDot>
                       </td>
                       <td className="px-4 py-2.5 text-xs text-muted-foreground hidden lg:table-cell" title={t.last_connected_at ? new Date(t.last_connected_at).toLocaleString() : undefined}>
                         {timeAgo(t.last_connected_at)}
@@ -462,7 +475,7 @@ export default function Targets() {
                 <Card key={t.id}>
                   <CardContent className="flex items-center justify-between p-4 gap-4">
                     <div className="flex items-center gap-4 min-w-0">
-                      <ProviderIcon type={t.type} size={32} />
+                      <ProviderIcon type={t.type} size={34} className="shrink-0" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-medium truncate">{t.name}</p>
@@ -498,9 +511,7 @@ export default function Targets() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <Badge variant={t.status === "connected" ? "success" : t.status === "error" ? "destructive" : "secondary"}>
-                        {t.status}
-                      </Badge>
+                      <StatusDot tone={statusTone(t.status)} className="mr-2">{t.status}</StatusDot>
                       <Button variant="outline" size="sm" onClick={() => handleTest(t)} disabled={testing === t.id}>
                         <Wifi className={`h-3.5 w-3.5 mr-1 ${testing === t.id ? "animate-pulse" : ""}`} />
                         {testing === t.id ? "Testing..." : "Test"}

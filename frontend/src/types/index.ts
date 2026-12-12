@@ -169,6 +169,8 @@ export interface DashboardData {
     failed_deployments_24h: number;
   };
   recent_deployments: Deployment[];
+  /** When each deployment of the last 14 days was created; feeds the per-day bars. */
+  deployment_times?: string[];
   recent_executions: ActionExecution[];
   targets: Target[];
 }

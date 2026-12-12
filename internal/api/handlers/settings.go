@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -263,6 +264,12 @@ func (h *SettingsHandler) GetDashboardStats(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Feeds the deployments-per-day bars; the page stands without it.
+	deployTimes, err := h.db.DeploymentTimesSince(15)
+	if err != nil {
+		deployTimes = []time.Time{}
+	}
+
 	targets, err := h.db.ListTargets()
 	if err != nil {
 		writeErrorLog(w, "failed to get targets", http.StatusInternalServerError, err)
@@ -289,6 +296,7 @@ func (h *SettingsHandler) GetDashboardStats(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"stats":              stats,
 		"recent_deployments": recent,
+		"deployment_times":   deployTimes,
 		"recent_executions":  executions,
 		"targets":            targets,
 	})

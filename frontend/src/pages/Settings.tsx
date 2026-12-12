@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useTimezone, COMMON_TIMEZONES } from "@/hooks/useTimezone";
 import type { User, Webhook, APIKey, PrereqStatus, Diagnostics } from "@/types";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { StatusDot } from "@/components/ui/status-dot";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -632,9 +633,7 @@ export default function SettingsPage() {
                             )}
                           </td>
                           <td className="px-4 py-3">
-                            <Badge variant={u.is_active ? "success" : "destructive"}>
-                              {u.is_active ? "Active" : "Disabled"}
-                            </Badge>
+                            <StatusDot tone={u.is_active ? "success" : "muted"}>{u.is_active ? "Active" : "Disabled"}</StatusDot>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground text-sm">
                             {u.last_login_at ? formatDateTime(u.last_login_at) : <span className="italic">Never</span>}
@@ -810,9 +809,7 @@ export default function SettingsPage() {
                         <td className="p-4"><Badge variant="secondary">{wh.events.split(",").length} event{wh.events.split(",").length !== 1 ? "s" : ""}</Badge></td>
                         <td className="p-4">
                           <button onClick={() => handleToggleWebhook(wh)} className="cursor-pointer">
-                            <Badge variant={wh.is_active ? "success" : "destructive"}>
-                              {wh.is_active ? "Active" : "Inactive"}
-                            </Badge>
+                            <StatusDot tone={wh.is_active ? "success" : "muted"}>{wh.is_active ? "Active" : "Inactive"}</StatusDot>
                           </button>
                         </td>
                         <td className="p-4">

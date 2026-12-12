@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Search, Monitor, Cpu, MemoryStick, HardDrive, Power, RefreshCw, Play, Square, Rocket, MoreHorizontal, ExternalLink, Terminal, Camera, RotateCw, X, Box, Clock, CalendarDays, Import } from "lucide-react";
+import { Search, Monitor, Cpu, MemoryStick, HardDrive, RefreshCw, Play, Square, Rocket, MoreHorizontal, ExternalLink, Terminal, Camera, RotateCw, X, Box, Clock, CalendarDays, Import } from "lucide-react";
 import ProviderIcon from "@/components/ProviderIcon";
 import { isInventoryOnly } from "@/components/InventoryOnlyBadge";
 import { cn, getErrorMessage, timeAgo, copyText } from "@/lib/utils";
@@ -21,12 +21,15 @@ import { useTableSort } from "@/hooks/useTableSort";
 import { usePageSize } from "@/hooks/usePageSize";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useNowTick } from "@/hooks/useNowTick";
-import { OSBadge } from "@/components/OSBadge";
+import { osFamilyLabel } from "@/components/OSBadge";
+import { OSIcon } from "@/components/OSIcon";
+import { StatusDot } from "@/components/ui/status-dot";
+import { StatRow } from "@/components/ui/stat-row";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/components/ui/toast";
 import { TimeWithTooltip } from "@/components/ui/time-with-tooltip";
 import { vmLifecycleLabel, parseVMQuery, matchesUptimeQuery, matchesAgeQuery } from "@/lib/vmLifecycle";
-import { powerVariant, powerLabel, isPoweredOn, isPoweredOff } from "@/lib/status";
+import { powerLabel, powerTone, isPoweredOn, isPoweredOff } from "@/lib/status";
 import { vmAddress } from "@/lib/vmAddress";
 
 /** A VM row with its effective address (manual override wins) resolved once, so the table can sort on it. */
@@ -41,9 +44,10 @@ export default function VMs() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [targetFilter, setTargetFilter] = useState<string>("all");
   // Origin filter is URL-bound (?origin=adopted) so Discover can land here after an adopt.
   const [searchParams, setSearchParams] = useSearchParams();
+  // The estate map hands over with ?target=<name>; from there the filter is the user's.
+  const [targetFilter, setTargetFilter] = useState<string>(() => searchParams.get("target") || "all");
   const originFilter = ["deployed", "adopted", "registered"].includes(searchParams.get("origin") || "") ? (searchParams.get("origin") as string) : "all";
   const setOriginFilter = (v: string) => { const next = new URLSearchParams(searchParams); if (v === "all") next.delete("origin"); else next.set("origin", v); setSearchParams(next, { replace: true }); };
   // Targets for the Discover entry point (one target → straight there).
@@ -308,6 +312,8 @@ export default function VMs() {
     </DropdownMenu>
   );
 
+  const suspendedCount = vmList.filter((v) => powerTone(v.power_state) === "warning").length;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -366,6 +372,18 @@ export default function VMs() {
           </>
         }
       />
+
+      {vmList.length > 0 && (
+        <StatRow
+          stats={[
+            { label: "VMs", value: vmList.length },
+            { label: "Running", value: vmList.filter((v) => isPoweredOn(v.power_state)).length, tone: "success" },
+            { label: "Stopped", value: vmList.filter((v) => isPoweredOff(v.power_state)).length },
+            { label: "Suspended", value: suspendedCount, tone: suspendedCount > 0 ? "warning" : undefined },
+            { label: "Adopted", value: vmList.filter((v) => v.origin === "adopted").length, sub: "discovered on a target" },
+          ]}
+        />
+      )}
 
       {/* Filter + freshness bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -461,8 +479,8 @@ export default function VMs() {
                       <td className="px-4 py-2.5 text-muted-foreground font-mono text-xs">#{vm.id}</td>
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2 flex-wrap">
+                          <OSIcon family={osFamilyLabel(vm.os_type, vm.platform)} size={22} />
                           <span className="font-medium">{vm.vm_name}</span>
-                          <OSBadge osType={vm.os_type} platform={vm.platform} size="xs" />
                           {vm.template_name && (
                             <span className="text-[10px] text-muted-foreground/70 font-mono" title={`From template ${vm.template_name}`}>
                               {vm.template_name}
@@ -487,10 +505,7 @@ export default function VMs() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5">
-                        <Badge variant={powerVariant(vm.power_state)}>
-                          <Power className="h-3 w-3 mr-1" />
-                          {powerLabel(vm.power_state)}
-                        </Badge>
+                        <StatusDot tone={powerTone(vm.power_state)}>{powerLabel(vm.power_state)}</StatusDot>
                         {vmLifecycleLabel(vm, now).label && (
                           <div className="mt-0.5">
                             <TimeWithTooltip iso={vm.state_changed_at} className="text-[11px] text-muted-foreground">
@@ -536,11 +551,11 @@ export default function VMs() {
                 >
                   <CardContent className="p-4 space-y-3">
                     {/* Header row */}
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <OSIcon family={osFamilyLabel(vm.os_type, vm.platform)} size={38} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-foreground truncate">{vm.vm_name}</span>
-                          <OSBadge osType={vm.os_type} platform={vm.platform} size="xs" />
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
                           {targetTypeByName[vm.target_name] && <ProviderIcon type={targetTypeByName[vm.target_name]} size={12} className="shrink-0" />}
@@ -570,10 +585,7 @@ export default function VMs() {
 
                     {/* Status + IP row */}
                     <div className="flex items-center justify-between gap-2">
-                      <Badge variant={powerVariant(vm.power_state)}>
-                        <Power className="h-3 w-3 mr-1" />
-                        {powerLabel(vm.power_state)}
-                      </Badge>
+                      <StatusDot tone={powerTone(vm.power_state)}>{powerLabel(vm.power_state)}</StatusDot>
                       {vm.address && (
                         <span className="font-mono text-xs text-muted-foreground truncate" title={vm.address_override ? `${vm.address} (set manually)` : vm.address}>
                           {vm.address}

@@ -23,7 +23,10 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/ui/page-header";
 import { usePageSize } from "@/hooks/usePageSize";
-import { buildStatusClasses } from "@/lib/status";
+import { runTone } from "@/lib/status";
+import { StatusDot } from "@/components/ui/status-dot";
+import { OSIcon } from "@/components/OSIcon";
+import { osFamilyLabel } from "@/components/OSBadge";
 
 export default function Factory() {
   const { formatDateTime } = useTimezone();
@@ -167,9 +170,7 @@ export default function Factory() {
             <Card key={def.id} className="p-4">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                    <Cpu className="h-5 w-5 text-primary" />
-                  </div>
+                  <OSIcon family={osFamilyLabel(def.name)} size={40} />
                   <div>
                     <h3 className="font-medium">{def.name}</h3>
                     <p className="text-sm text-muted-foreground">
@@ -265,17 +266,13 @@ export default function Factory() {
               <Card key={build.id} className="p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
+                    <OSIcon family={osFamilyLabel(build.os_definition_id)} size={36} />
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-medium">
                           {build.template_name}
                         </span>
-                        <Badge
-                          variant="secondary"
-                          className={buildStatusClasses[build.status] || ""}
-                        >
-                          {build.status}
-                        </Badge>
+                        <StatusDot tone={runTone(build.status)}>{build.status}</StatusDot>
                         {build.auto_triggered && (
                           <Badge variant="outline" className="text-xs">auto</Badge>
                         )}

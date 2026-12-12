@@ -68,6 +68,19 @@ function classify(osType: string, platform: string): { label: string; color: str
   return { label: "Unknown", color: "bg-muted text-muted-foreground" };
 }
 
+/** The distro family a raw os_type belongs to ("Ubuntu", "Windows", …) — the same label the badge shows. */
+export function osFamilyLabel(osType?: string, platform?: string): string {
+  return classify(osType || "", platform || "").label;
+}
+
+/**
+ * OS family of a template. Templates often carry a generic os_type ("linux")
+ * and only name the distro in os_name, so both are read.
+ */
+export function templateOSFamily(t: { os_type?: string; os_name?: string; platform?: string }): string {
+  return osFamilyLabel(`${t.os_name || ""} ${t.os_type || ""}`, t.platform);
+}
+
 export function OSBadge({ osType, platform, className, size = "sm" }: OSBadgeProps) {
   const { label, color } = classify(osType || "", platform || "");
   const sizing = size === "xs"

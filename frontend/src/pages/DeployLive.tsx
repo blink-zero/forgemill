@@ -15,7 +15,8 @@ import { useToast } from "@/components/ui/toast";
 import { getErrorMessage } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
-import { deploymentStatusVariant } from "@/lib/status";
+import { runTone } from "@/lib/status";
+import { StatusDot } from "@/components/ui/status-dot";
 
 type Tab = "overview" | "timeline" | "receipt";
 
@@ -108,7 +109,7 @@ export default function DeployLive() {
         <h1 className="text-2xl font-bold">Deployment #{deployId}</h1>
         <div className="flex items-center gap-2">
           {connected && <span className="text-xs text-success">Live</span>}
-          <Badge variant={deploymentStatusVariant(status)}>{status}</Badge>
+          <StatusDot tone={runTone(status)}>{status}</StatusDot>
         </div>
       </div>
 

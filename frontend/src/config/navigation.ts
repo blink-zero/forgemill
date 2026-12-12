@@ -1,9 +1,9 @@
 import {
   LayoutDashboard,
   Server,
-  Box,
-  Cog,
-  Monitor,
+  LayoutTemplate,
+  Factory,
+  Boxes,
   Rocket,
   Zap,
   History,
@@ -30,9 +30,9 @@ export const navSections: NavSection[] = [
     heading: "Infrastructure",
     items: [
       { to: "/targets", icon: Server, label: "Targets" },
-      { to: "/templates", icon: Box, label: "Templates" },
-      { to: "/factory", icon: Cog, label: "Template Factory" },
-      { to: "/vms", icon: Monitor, label: "VMs" },
+      { to: "/templates", icon: LayoutTemplate, label: "Templates" },
+      { to: "/factory", icon: Factory, label: "Template Factory" },
+      { to: "/vms", icon: Boxes, label: "VMs" },
     ],
   },
   {

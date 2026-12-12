@@ -293,7 +293,20 @@
   @keyframes dialog-in { from { opacity: 0; transform: translateY(4px) scale(0.985); } to { opacity: 1; transform: none; } }
 }
 
+/* Estate map (home). It has no surface of its own: it sits straight on the page background. */
+/* The travelling particle on a running VM's strand, and the streak while an action runs. */
+.estate-particle { stroke-dasharray: 2 238; animation: estate-flow 2.6s linear infinite; }
+.estate-busy { stroke-dasharray: 10 16; animation: estate-streak 1.6s linear infinite; }
+/* The slow rings around the hub. */
+.estate-spin, .estate-spin-rev { transform-box: fill-box; transform-origin: center; animation: estate-spin 90s linear infinite; }
+.estate-spin-rev { animation-direction: reverse; animation-duration: 140s; }
+@keyframes estate-spin { to { transform: rotate(360deg); } }
+@keyframes estate-flow { from { stroke-dashoffset: 240; } to { stroke-dashoffset: 0; } }
+@keyframes estate-streak { from { stroke-dashoffset: 52; } to { stroke-dashoffset: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .estate-particle, .estate-busy { display: none; }
+
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

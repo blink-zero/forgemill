@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { dashboard } from "@/api/client";
-import type { DashboardData, Target } from "@/types";
+import { dashboard, vms as vmsApi } from "@/api/client";
+import type { DashboardData, ManagedVM, Target } from "@/types";
+import EstateMap, { type EstateStat } from "@/components/EstateMap";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,14 +11,15 @@ import ProviderIcon, { providerLabel } from "@/components/ProviderIcon";
 import { InventoryOnlyBadge, EvaluationBadge, evaluationDaysLeft } from "@/components/InventoryOnlyBadge";
 import { SkeletonCard, Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/ui/page-header";
-import { deploymentStatusVariant, executionStatusVariant } from "@/lib/status";
+import { runTone } from "@/lib/status";
+import { StatusDot } from "@/components/ui/status-dot";
 import { useVisiblePolling } from "@/hooks/useVisiblePolling";
 import { useNowTick } from "@/hooks/useNowTick";
 import { timeAgo, getErrorMessage } from "@/lib/utils";
 
 /*
   The dashboard answers three questions in order: what is the fleet doing
-  (instrument tiles), what needs me (one attention list, worst first), and
+  (the estate map with the headline numbers on it: every VM a strand from its target), what needs me (one attention list, worst first), and
   what happened lately (activity feed + targets). It refreshes itself every
   30 s while the tab is visible, so a running deployment moves without a
   reload.
@@ -104,6 +106,7 @@ function buildAttention(data: DashboardData, now: number): Attention[] {
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [vmList, setVmList] = useState<ManagedVM[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -113,8 +116,10 @@ export default function Dashboard() {
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true); else setRefreshing(true);
     try {
-      const res = await dashboard.get();
+      // The VM list only feeds the estate map; if it fails the rest of the page still stands.
+      const [res, vmRes] = await Promise.all([dashboard.get(), vmsApi.list().catch(() => null)]);
       setData(res.data);
+      if (vmRes) setVmList(vmRes.data || []);
       setError(null);
       setUpdatedAt(Date.now());
     } catch (e: unknown) {
@@ -130,6 +135,10 @@ export default function Dashboard() {
   useVisiblePolling(refresh, REFRESH_MS);
 
   const attention = useMemo(() => (data ? buildAttention(data, now) : []), [data, now]);
+  const busyVmIds = useMemo(
+    () => new Set((data?.recent_executions || []).filter((e) => e.status === "running" || e.status === "pending").map((e) => e.vm_id)),
+    [data],
+  );
 
   if (loading) {
     return (
@@ -229,6 +238,16 @@ export default function Dashboard() {
 
   const isEmpty = stats.total_targets === 0;
 
+  // Concept: deployments per day over the last two weeks, from the recent list the dashboard already has.
+  const DAY = 86_400_000, today = new Date().setHours(0, 0, 0, 0);
+  const spark = Array.from({ length: 14 }, (_, i) => (data.deployment_times || []).filter((t) => Math.round((today - new Date(t).setHours(0, 0, 0, 0)) / DAY) === 13 - i).length);
+  const flowStats: EstateStat[] = [
+    { label: "Deployments", value: stats.total_deployments, link: "/history", sub: tiles[1].sub, spark },
+    { label: "Targets", value: stats.total_targets, link: "/targets", sub: tiles[2].sub, parts: [{ n: stats.targets_connected - inventoryOnlyCount, tone: "success" }, { n: inventoryOnlyCount, tone: "muted" }, { n: stats.targets_error, tone: "destructive" }] },
+    { label: "Templates", value: stats.total_templates, link: "/templates", sub: tiles[3].sub, parts: [{ n: stats.managed_templates, tone: "primary" }, { n: stats.total_templates - stats.managed_templates, tone: "muted" }] },
+    { label: "Actions", value: stats.active_actions, link: "/actions", sub: tiles[4].sub, parts: [{ n: stats.active_actions, tone: "primary" }, { n: stats.draft_actions, tone: "warning" }] },
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -242,8 +261,11 @@ export default function Dashboard() {
         }
       />
 
-      {/* Instrument tiles: one number each, one line of what it is made of. */}
-      <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
+      {/* With an estate to show, the map is the hero and carries the headline numbers itself. */}
+      {!isEmpty && <EstateMap targets={targets} vms={vmList} busyVmIds={busyVmIds} stats={flowStats} />}
+
+      {/* Instrument tiles (before there is an estate): one number each, one line of what it is made of. */}
+      {isEmpty && <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
         {tiles.map((t) => (
           <Link key={t.label} to={t.link} className="group rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <Card className="h-full p-4 hover:border-primary/40 transition-colors">
@@ -256,7 +278,7 @@ export default function Dashboard() {
             </Card>
           </Link>
         ))}
-      </div>
+      </div>}
 
       {isEmpty && (
         <Card className="border-dashed">
@@ -316,8 +338,6 @@ export default function Dashboard() {
             ) : (
               <ul className="divide-y divide-border -mx-4">
                 {activity.map((item) => {
-                  const live = item.status === "running" || item.status === "pending";
-                  const variant = item.type === "deploy" ? deploymentStatusVariant(item.status) : executionStatusVariant(item.status);
                   return (
                     <li key={item.id}>
                       <Link to={item.link} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/50 transition-colors">
@@ -329,7 +349,7 @@ export default function Dashboard() {
                           <p className="text-xs text-muted-foreground leading-4 truncate">{item.type === "deploy" ? "Deployment" : "Action"} · {item.subtitle}</p>
                         </div>
                         <span className="text-xs text-muted-foreground tabular-nums shrink-0 hidden sm:inline" title={new Date(item.date).toLocaleString()}>{timeAgo(item.date)}</span>
-                        <Badge variant={variant} dot pulse={live} className="shrink-0">{item.status}</Badge>
+                        <StatusDot tone={runTone(item.status)} className="shrink-0">{item.status}</StatusDot>
                       </Link>
                     </li>
                   );

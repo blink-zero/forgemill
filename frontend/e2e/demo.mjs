@@ -66,7 +66,8 @@ const overlay = () => {
 };
 
 const browser = await chromium.launch({ args: ["--no-sandbox", "--font-render-hinting=none"] });
-const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, recordVideo: { dir: OUT, size: { width: W, height: H } } });
+// Reduced motion: the estate map's drifting particles and turning rings change every frame, which a GIF pays for dearly.
+const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, reducedMotion: "reduce", recordVideo: { dir: OUT, size: { width: W, height: H } } });
 const page = await ctx.newPage();
 const errors = []; page.on("pageerror", (e) => errors.push(e.message));
 if (FIXED_TIME) await page.clock.setFixedTime(new Date(FIXED_TIME));
@@ -126,7 +127,17 @@ await page.waitForSelector("text=staging-app-04", { timeout: 20000 }).catch(() =
 await settle(); await sleep(700);
 
 // ---- 1. dashboard ---------------------------------------------------------
-await caption("<b>Dashboard</b> — the fleet at a glance, what needs attention, live target health", 2600);
+await caption("<b>Dashboard</b> — the estate as one map: every VM is a line from its host, through its OS, to its power state", 2400);
+{
+  const host = page.locator('[data-flow-node^="t"] rect').nth(2);
+  await moveTo(host, { settleMs: 500 });
+  await caption("Point at a host, an OS or a power state to trace its VMs…", 1500);
+  await click(host, { after: 500 });
+  await caption("…click to keep the list, and open any VM straight from it", 2000);
+  await click(page.getByRole("button", { name: "By origin", exact: true }), { after: 600 });
+  await caption("Regroup by template or by origin: deployed here, or adopted from what was already running", 2000);
+  await page.keyboard.press("Escape"); await sleep(300);
+}
 
 // ---- 2. targets + discover ------------------------------------------------
 await nav("Targets", "text=vcenter-lab");
@@ -196,7 +207,7 @@ await caption("<b>Actions on a VM</b> — run scripts over SSH with live output;
 
 // ---- 8. actions library + script check + AI draft -------------------------------
 await nav("Actions", "text=Security Hardening");
-await caption("<b>Actions library</b> — 23 built-in actions, versioned custom scripts with rollback, import / export, tags", 2000);
+await caption("<b>Actions library</b> — 25 built-in actions, versioned custom scripts with rollback, import / export, tags", 2000);
 await click(page.getByRole("button", { name: /Create Action/ }).first(), { after: 600 });
 await type(page.getByPlaceholder("Install Nginx"), "Install nginx");
 const scriptInput = page.getByLabel("Script", { exact: true });
